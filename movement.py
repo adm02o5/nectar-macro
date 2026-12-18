@@ -40,6 +40,7 @@ class Controls:
                         continue
                     with self.lock:
                         if event.code == k.KEY_F3:
+                            self.stop_requested = True
                             return
                         if event.code == k.KEY_F2:
                             self.active.clear()

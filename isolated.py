@@ -166,7 +166,26 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
                                        "-AcceptClipboard=0", str(self.address)], os.environ.copy())
             self.jobs.pop()
 
+    def close_viewer(self):
+        viewer = getattr(self, "viewer", None)
+        if viewer and viewer.poll() is None:
+            viewer.terminate()
+        self.viewer = None
+
+    def shutdown(self):
+        self.close_viewer()
+        if getattr(self,"attached",False):
+            instance = linked_games().get(self.address)
+            if instance:
+                subprocess.run(["flatpak","kill",instance],check=True,timeout=8)
+            elif self.address.exists():
+                raise RuntimeError("Не удалось подтвердить сессию. Нажмите Стоп в исходной панели.")
+        self.ready = False
+        self.close()
+
     def close(self):
+        self.close_viewer()
+        self.ready = False
         for p in reversed(self.jobs):
             if p.poll() is None:
                 p.terminate()
@@ -179,11 +198,39 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
         self.log.close()
 
 
+def linked_games():
+    """Only match Sober and wayvnc launched by the same macro process."""
+    games = {}
+    try:
+        rows = subprocess.check_output(["flatpak","ps","--columns=instance,pid,application"],
+                                       text=True,timeout=4)
+        for row in rows.splitlines():
+            cols = row.split()
+            if len(cols)!=3 or cols[2]!="org.vinegarhq.Sober" or not cols[0].isdigit():
+                continue
+            parent = (Path("/proc")/cols[1]/"stat").read_text().rsplit(")",1)[1].split()[1]
+            if parent=="1":
+                continue
+            for pid in Path(f"/proc/{parent}/task/{parent}/children").read_text().split():
+                try:
+                    args=Path(f"/proc/{pid}/cmdline").read_bytes().decode().strip("\0").split("\0")
+                    if Path(args[0]).name=="wayvnc" and args[-1].startswith("unix:"):
+                        games[Path(args[-1][5:])] = cols[0]
+                except (OSError,UnicodeError):
+                    continue
+    except (OSError,subprocess.SubprocessError):
+        pass
+    return games
+
+
 def existing_session():
     """Подключение к уже запущенной Nectar Macro без перезапуска Sober."""
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     paths = [p for p in runtime.glob("bee-*/display")
              if p.parent.stat().st_uid == os.getuid() and (p.parent/"game.sock").is_socket()]
+    if paths:
+        games = linked_games()
+        paths = [p for p in paths if p.with_name("game.sock") in games]
     if len(paths) != 1:
         return None
     display = paths[0].read_text().strip()
@@ -199,5 +246,5 @@ def existing_session():
     session.jobs = []
     session.attached = True
     session.log = (ROOT/"session.log").open("a")
-    session.close = session.log.close
+    session.close = lambda: (session.close_viewer(), session.log.close())
     return session

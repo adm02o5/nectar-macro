@@ -40,6 +40,7 @@ class App(tk.Tk):
         self.minsize(950, 745)
         self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text())
         self.session = None
+        self.shutdown_pending = False
         self.io = None
         self.running_quests = False
         self.busy = self.closing = False
@@ -115,10 +116,14 @@ class App(tk.Tk):
         actions=row(BG)
         self.start_btn=button(actions,"▶   Старт",lambda:self.start(False),BLUE)
         self.quest_btn=button(actions,"Выполнять квесты",self.start_quests,BLUE)
-        button(actions,"Ⅱ   Пауза    F2",self.pause,BLUE)
-        button(actions,"■   Стоп    F3",self.stop,BLUE)
-        tk.Label(actions,text="F1   Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
+        button(actions,"Ⅱ Пауза F2",self.pause,BLUE)
+        button(actions,"■ Стоп F3",self.stop,BLUE)
+        tk.Label(actions,text="F1 Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
         self.view_btn=button(actions,"Просмотр игры",lambda:tabs.select(self.live.page))
+        self.desktop_btn=button(actions,"На рабочий стол",self.desktop)
+        for control in actions.winfo_children():
+            if isinstance(control, tk.Button): control.configure(padx=8)
+        self.desktop_btn.pack_configure(side="right",padx=3)
         self.view_btn.pack_configure(side="right",padx=0)
         self.log=tk.Text(self,height=2,bg=PANEL,fg=SOFT,relief="flat",padx=8,pady=4,
                          state="disabled",wrap="word",font="Inter 9")
@@ -313,6 +318,8 @@ class App(tk.Tk):
         except Exception as exc:
             self.events.put(f"Ошибка • {exc}")
         finally:
+            if getattr(self.io, "stop_requested", False):
+                self.events.put(("shutdown",))
             self.io = None
             self.events.put(None)
 
@@ -321,7 +328,24 @@ class App(tk.Tk):
         if io:
             io.pause()
 
+    def desktop(self):
+        s=self.session
+        if not s or not s.ready or self.shutdown_pending:
+            return self.write("Сначала запустите игру кнопкой «Старт».")
+        try:
+            if getattr(s,"viewer",None) and s.viewer.poll() is None:
+                s.close_viewer()
+            else:
+                s.view()
+                self.write("Игра открыта на рабочем столе. Для ручного управления нажмите F2.")
+        except (OSError, RuntimeError) as exc:
+            self.write(str(exc))
+
     def stop(self):
+        self.shutdown_pending = True
+        self.cancel_run()
+
+    def cancel_run(self):
         self.cancel.set()
         io = self.io
         if io:
@@ -331,12 +355,14 @@ class App(tk.Tk):
         if self.session and not getattr(self.session, "attached", False) and not messagebox.askyesno("Выход", "Закрыть отдельный дисплей и Sober вместе с приложением?"):
             return
         self.closing = True
-        self.stop()
+        self.cancel_run()
 
     def poll(self):
         while not self.events.empty():
             item = self.events.get()
-            if isinstance(item, tuple) and item[0]=="hive":
+            if item == ("shutdown",):
+                self.shutdown_pending = True
+            elif isinstance(item, tuple) and item[0]=="hive":
                 self.claimed = item[1]
                 self.slot_label.set(f"  Сейчас №{self.claimed}")
                 if self.fields["hive"].get() != "Авто":
@@ -353,6 +379,22 @@ class App(tk.Tk):
         io = self.io
         if io:
             self.status.set("Остановка" if io.done else ("Выполняю квесты" if self.running_quests else "Работает") if io.active.is_set() else "Ожидание F1")
+        if self.shutdown_pending and not self.busy:
+            self.shutdown_pending = False
+            if self.session:
+                try:
+                    self.session.shutdown()
+                except Exception as exc:
+                    self.write(f"Не удалось закрыть игру • {exc}")
+                else:
+                    self.session = self.session_speed = self.claimed = None
+                    self.join_pending = False
+                    self.slot_label.set("")
+                    self.percent.set("—")
+                    self.bar["value"]=0
+                    self.write("Игра закрыта. Старт откроет новую сессию.")
+        viewer = getattr(self.session,"viewer",None)
+        self.desktop_btn.configure(text="Скрыть игру" if viewer and viewer.poll() is None else "На рабочий стол")
         if self.closing and not self.busy:
             if self.session:
                 self.session.close()

@@ -15,7 +15,7 @@ class Updates(unittest.TestCase):
                 "digest":"sha256:"+hashlib.sha256(blob).hexdigest()}]}
         def api():
             return io.BytesIO(json.dumps(meta).encode())
-        with tempfile.TemporaryDirectory() as tmp, patch.object(updater,"DATA",Path(tmp)), \
+        with patch.object(updater,"VERSION","1.0.0"), tempfile.TemporaryDirectory() as tmp, patch.object(updater,"DATA",Path(tmp)), \
                 patch.object(updater.sys,"frozen",True,create=True), \
                 patch.object(updater.urllib.request,"urlopen") as request, \
                 patch.object(updater.subprocess,"Popen") as run:

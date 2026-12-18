@@ -150,7 +150,7 @@ def run(io, cfg, honey, report=print, env=None):
                     raise RuntimeError("Персонаж снова у улья. Сбор остановлен")
                 if cfg.get("steer"):
                     navigation.correct(io,frame,name,report)
-            if cfg.get("tokens") and steps%2:
+            if cfg.get("tokens") and (steps-1)%cfg.get("token_interval",2)==0:
                 tokens.chase(io,frame,report)
 
         if item["sprinkler"]:

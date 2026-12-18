@@ -3,6 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import vision
+import scene
 from tasks.routes import route
 
 ROOT=Path(__file__).resolve().parent
@@ -51,7 +52,11 @@ def to_field(io,cfg,frame,report):
     route(io,cfg,FLIGHT)
     io.hold("",.35)
     from navigation import visible
-    if not flowers(frame()) and not visible(frame(),NAME):
+    landing=frame()
+    kind,score=scene.predict(landing)
+    if kind=="pine" and score>.85:
+        report("Nectar AI • похоже на Pine Tree, проверяю цветы")
+    if not flowers(landing) and not visible(landing,NAME):
         raise RuntimeError("После посадки не вижу синих цветов. Сбор остановлен")
     report("Вижу синие цветы • сбор")
 
@@ -118,8 +123,13 @@ def home(io,cfg,frame,report):
         for i in (0, 2, 14):
             path[i][0] = path[i][0].lstrip("@")
         route(io,cfg,path[:2])
-        b,g,r=cv2.split(frame()[220:820,120:1160].astype(float))
-        if ((g>r*1.35)&(g>b)&(g<120)).mean()>.44 and (g<65).mean()>.32:
+        shot=frame()
+        kind,score=scene.predict(shot)
+        b,g,r=cv2.split(shot[220:820,120:1160].astype(float))
+        green=((g>r*1.35)&(g>b)&(g<120)).mean()
+        dark=(g<65).mean()
+        likely_tree=kind=="tree" and score>.95 and green>.40 and dark>.28
+        if likely_tree or (green>.44 and dark>.32):
             report("Дерево перекрыло путь • обхожу справа")
             io.hold("D",.75)
             io.hold("W",.6)
@@ -143,7 +153,11 @@ def approach_pads(io,cfg,frame,report):
         if hint(shot,"honey") or hint(shot,"idle"):
             return
         y=row(shot)
-        report(f"Подход к площадкам • {y}")
+        kind,score=scene.predict(shot)
+        if kind=="hive" and score>.90 and y is not None and 495<=y<525:
+            report("Nectar AI • ряд ульев и площадка подтверждены")
+            return
+        report("Подход к площадкам")
         if y is not None and 525 <= y <= 760:
             report("Вижу площадки • останавливаю движение вперёд")
             return

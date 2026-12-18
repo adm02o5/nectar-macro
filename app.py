@@ -15,6 +15,7 @@ from pathlib import Path
 
 import cv2
 import main
+import performance
 from live import Live
 import quest_panel, quests
 from editor import Editor
@@ -97,6 +98,17 @@ class App(tk.Tk):
             else:
                 widget = tk.Entry(form, textvariable=var, bg=BG, fg=INK, insertbackground=GOLD, relief="flat")
             widget.grid(row=i, column=1, sticky="ew", pady=3, ipady=3)
+        saved=self.cfg.get("performance","Auto")
+        self.profile=tk.StringVar(value=saved if saved in performance.MODES else "Auto")
+        self.auto_profile="Lite"
+        self.preview_delay=.8
+        self.machine=tk.StringVar(value="Проверяю скорость обработки кадров…")
+        tk.Label(form,text="Nectar AI",bg=PANEL,fg=INK).grid(row=2,column=0,sticky="w")
+        ttk.Combobox(form,textvariable=self.profile,values=performance.MODES,state="readonly",
+                     width=18).grid(row=2,column=1,sticky="w",pady=8)
+        tk.Label(form,textvariable=self.machine,bg=PANEL,fg=SOFT,justify="left",
+                 wraplength=800).grid(row=3,column=0,columnspan=2,sticky="w",pady=4)
+        threading.Thread(target=self.measure,daemon=True).start()
         tk.Checkbutton(form, text="Маршрут и распознавание проверены", variable=self.ready,
                        bg=PANEL, fg=INK, selectcolor=BG, activebackground=PANEL,
                        activeforeground=GOLD).grid(row=6, column=1, sticky="w")
@@ -186,6 +198,7 @@ class App(tk.Tk):
             if min(x, y) < 0 or min(w, h) <= 0:
                 raise ValueError("Проверьте область шкалы")
             cfg.update(self.quests.settings())
+            cfg["performance"]=self.profile.get()
             cfg["auto_speed"]=True
             cfg["hive"]=startup.preference(cfg["hive"])
             cfg["output"] = ""
@@ -250,6 +263,12 @@ class App(tk.Tk):
             self.write("Квесты • проверю журнал и выберу цель на полях из очереди.")
         threading.Thread(target=self.worker, args=(cfg, inspect), daemon=True).start()
 
+    def measure(self):
+        try:
+            self.events.put(("profile",*performance.benchmark()))
+        except Exception as exc:
+            self.events.put(f"Auto • резервный режим Lite • {exc}")
+
     def worker(self, cfg, inspect):
         try:
             if inspect is True:
@@ -261,6 +280,11 @@ class App(tk.Tk):
                 self.events.put(f"Рюкзак {vision.fill(shot, cfg):.1%}")
                 self.events.put("Измерение завершено.")
                 return
+            mode=cfg["performance"]
+            if mode=="Auto":mode=self.auto_profile
+            threads,cfg["token_interval"],self.preview_delay=performance.PROFILES[mode]
+            cv2.setNumThreads(threads)
+            self.events.put(f"Nectar AI • {mode} • проверка токенов каждые {cfg['token_interval']} шагов")
             template = ROOT / "make_honey.png"
             honey = cv2.imread(str(template if template.exists() else ROOT / "honey.default.png"))
             if not inspect and (honey is None or honey.std(axis=(0, 1)).max() < 5):
@@ -360,7 +384,10 @@ class App(tk.Tk):
     def poll(self):
         while not self.events.empty():
             item = self.events.get()
-            if item == ("shutdown",):
+            if isinstance(item,tuple) and item[0]=="profile":
+                _,self.auto_profile,description,ms=item
+                self.machine.set(f"{description}\nAuto → {self.auto_profile}  ·  Тест кадра {ms:.1f} мс  ·  Профиль применяется при старте")
+            elif item == ("shutdown",):
                 self.shutdown_pending = True
             elif isinstance(item, tuple) and item[0]=="hive":
                 self.claimed = item[1]

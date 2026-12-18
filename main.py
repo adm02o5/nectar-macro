@@ -1,0 +1,176 @@
+import json
+import time
+import sys
+from contextlib import ExitStack
+from pathlib import Path
+import cv2
+import vision
+import navigation, quests, tokens
+import pine
+from plans import Schedule, validate
+from tasks.routes import movement, PATTERNS
+from tasks.routes import gather, route
+
+ROOT = Path(__file__).resolve().parent
+
+
+def convert(io, cfg, frame, honey):
+    if cfg.get("return_to_hive")==pine.BACK or cfg.get("return_to_hive") in navigation.BACK.values():
+        pine.home(io,cfg,frame,print)
+    else:
+        route(io, cfg, cfg.get("return_to_hive") or cfg["reset"])
+    for _ in range(15):
+        shot = frame()
+        if (cfg.get("pine_mode") and pine.hint(shot,"honey")) or vision.matches(shot, cfg["prompt"], honey):
+            if not cfg.get("pine_mode") and vision.fill(shot, cfg) <= .01:
+                raise RuntimeError("После Reset шкала пуста. Проверьте способ возврата")
+            io.hold("E", .12)
+            if cfg.get("pine_mode"):
+                io.hold("",.75)
+                verify=frame()
+                if not pine.empty(verify) and pine.hint(verify,"honey"):
+                    continue
+            break
+        io.hold("", .5)
+    else:
+        raise TimeoutError("Make Honey не найдена")
+    empty = 0
+    for _ in range(180):
+        io.hold("", 1)
+        shot=frame()
+        if cfg.get("pine_mode") and _ in (5,11,17,23):
+            if not pine.empty(shot):
+                if pine.hint(shot,"honey"):
+                    io.hold("E",.12)
+                elif _==5 and not pine.hint(shot,"idle") and not pine.hint(shot,"stop"):
+                    io.hold("D",.23)
+                elif _==11 and not pine.hint(shot,"stop"):
+                    io.hold("A",.39)
+        clear=pine.empty(shot) if cfg.get("pine_mode") else vision.fill(shot,cfg)<=.01
+        empty = empty + 1 if clear else 0
+        if empty >= 3:
+            return
+    raise TimeoutError("Конвертация не завершилась")
+
+
+def run(io, cfg, honey, report=print, env=None):
+    def frame():
+        io.wait()
+        return vision.check_game(vision.capture(cfg["output"], env))
+
+    def read():
+        f,value = vision.read_fill(frame,cfg,io,report)
+        if value==0 and not pine.empty(f):
+            value=.001
+        report(f"Рюкзак {value:.1%}")
+        return value
+
+    plan=cfg["plan"]
+    fields=validate(plan)
+    scheduler=Schedule(plan)
+    cycle=[n for n in fields for _ in range(plan[n]["repeat"])]
+    index=0
+    while True:
+        if not pine.empty(frame()):
+            if pine.hint(frame(),"honey"):
+                convert(io,{**cfg,"pine_mode":True,"return_to_hive":[["@",.1]]},frame,honey)
+            else:
+                raise RuntimeError("Рюкзак не пуст. Вернитесь к своему улью для конвертации")
+        if read() > .01:
+            raise RuntimeError("Перед выходом от улья опустошите рюкзак")
+        report("Возрождение у улья")
+        if cfg.get("quest_mode"):
+            text,todo=quests.scan(io,frame,report)
+            if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
+                text,todo=quests.visit(io,cfg,frame,report)
+            choices=[n for n in cycle if n in todo]
+            if choices:
+                name=choices[index%len(choices)]
+            elif "Honey Tokens" in todo and cfg.get("tokens"):
+                name=cycle[index%len(cycle)]
+            else:
+                missing = [n for n in todo if n in plan and n not in cycle]
+                if missing:
+                    report("Добавьте в очередь на вкладке «Сбор» • "+", ".join(missing))
+                else:
+                    report("Нет активных целей на выбранных полях")
+                return
+        else:
+            name=cycle[index%len(cycle)]
+        chosen=name
+        route(io,cfg,cfg["reset"])
+        if not pine.at_hive(io,frame):
+            raise RuntimeError("После Reset свой улей не найден. Проверьте слот")
+        for name in scheduler.scan(frame):
+            task=plan[name]
+            report(f"Задача • {name}")
+            route(io,cfg,task["route"])
+            if task["action"]!="—":
+                io.hold(task["action"],.16)
+            end=time.monotonic()+task["duration"]
+            while time.monotonic()<end:
+                for key in PATTERNS[task["pattern"]].split():
+                    if time.monotonic()>=end:
+                        break
+                    movement(io,{**cfg,**task},key)
+            scheduler.finish(name)
+            report(f"Маршрут завершён • {name}")
+            if not pine.empty(frame()):
+                raise RuntimeError("После задачи в сумке есть пыльца • сброс отменён")
+            route(io,cfg,cfg["reset"])
+        name=chosen
+        item=plan[name]
+        local={**cfg,**item,"full":item["percent"]/100,"max_rounds":item["rounds"],
+               "return_to_hive":item["back"]}
+        report(f"Поле • {name}  /  {item['pattern']}")
+        local["pine_mode"]=True
+        navigation.depart(io,local,name,frame,report)
+        confirmed=navigation.pickup(io,frame,name,report)
+        if not confirmed and navigation.builtin(name,item["route"]):
+            for key in ["W","S","D","A"]:
+                io.hold(key,.24,click=True)
+                if navigation.pickup(io,frame,name,report):
+                    break
+            else:
+                raise RuntimeError("Не удалось подтвердить название поля в уведомлении")
+        steps=0
+        def assist(lap,key):
+            nonlocal steps,confirmed
+            steps+=1
+            # Pine notifications often appear several seconds after landing.
+            if name==pine.NAME and not confirmed and steps in (8,16,24):
+                actual=navigation.field_notice(frame())
+                if actual==name:
+                    confirmed=True
+                    report(f"Поле подтверждено • {name}")
+                elif actual:
+                    raise RuntimeError(f"В уведомлениях {actual}, ожидалось {name}. Остановка")
+            if steps%4==1:
+                if pine.hint(frame(),"idle"):
+                    raise RuntimeError("Персонаж снова у улья. Сбор остановлен")
+                if cfg.get("steer"):
+                    navigation.correct(io,frame,name,report)
+            if cfg.get("tokens") and steps%2:
+                tokens.chase(io,frame,report)
+
+        if item["sprinkler"]:
+            io.hold(str(item["sprinkler"]),.15)
+        reason=gather(io,local,read,lambda: scheduler.scan(frame,True),assist)
+        report(reason)
+        if (not pine.empty(frame()) if local["pine_mode"] else read()>.01):
+            if not local["return_to_hive"]:
+                report("Нет обратного пути • остановка на поле с сохранением пыльцы")
+                return
+            report("Возврат и конвертация")
+            convert(io,local,frame,honey)
+        elif reason!="Задача в очереди":
+            raise RuntimeError("Нет пыльцы. Проверьте путь и шкалу")
+        if reason!="Задача в очереди":
+            index+=1
+            if cfg.get("quest_mode") and cfg.get("once"):
+                text,_=quests.scan(io,frame,report)
+                if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
+                    quests.visit(io,cfg,frame,report)
+            if cfg.get("once"):
+                report("Цикл завершён • остановлено")
+                return

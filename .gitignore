@@ -1,0 +1,14 @@
+__pycache__/
+*.log
+*.tmp
+*.new
+*.json
+!config.default.json
+journal.txt
+screen.png
+make_honey.png
+usr/
+training/
+bee-camera
+.no-update
+.update.lock

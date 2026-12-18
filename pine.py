@@ -117,12 +117,61 @@ def home(io,cfg,frame,report):
         path = [step[:] for step in path]
         for i in (0, 2, 14):
             path[i][0] = path[i][0].lstrip("@")
-    route(io,cfg,path)
+        route(io,cfg,path[:2])
+        b,g,r=cv2.split(frame()[220:820,120:1160].astype(float))
+        if ((g>r*1.35)&(g>b)&(g<120)).mean()>.44 and (g<65).mean()>.32:
+            report("Дерево перекрыло путь • обхожу справа")
+            io.hold("D",.75)
+            io.hold("W",.6)
+            io.hold("A",.28)
+        route(io,cfg,path[2:-1])
+        approach_pads(io,cfg,frame,report)
+    else:
+        route(io,cfg,path)
+        io.hold("S",.39)
+    search(io,cfg,frame,report)
+
+
+def approach_pads(io,cfg,frame,report):
+    from pads import row
+    scale=cfg["base_speed"]/cfg["speed"]
+    io.hold("W",.86*scale)
+    io.hold("",.45)
+    seen=False
+    for _ in range(16):
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            return
+        y=row(shot)
+        report(f"Подход к площадкам • {y}")
+        if y is not None and 525 <= y <= 760:
+            report("Вижу площадки • останавливаю движение вперёд")
+            return
+        if y is not None and y>760:
+            io.hold("S",.20*scale)
+        elif seen and (y is None or y<300):
+            io.hold("S",.18*scale)
+            return
+        else:
+            seen=seen or (y is not None and y>435)
+            io.hold("W",.18*scale)
+        io.hold("",.22)
+    report("Ищу площадки при отходе от стены")
+    for _ in range(7):
+        io.hold("S",.18*scale)
+        io.hold("",.22)
+        shot=frame()
+        y=row(shot)
+        if hint(shot,"honey") or hint(shot,"idle") or (y is not None and 465<y<740):
+            return
+    raise RuntimeError("Не вижу ряд площадок. Сохраняю пыльцу")
+
+
+def search(io,cfg,frame,report):
     report("Ищу свой улей вдоль ряда")
-    io.hold("S",.39)
     crossed=False
     recovered = False
-    for key,count in [("A",19),("D",20)]:
+    for key,count in [("A",20),("D",24)]:
         previous = None
         blocked = 0
         for i in range(count):
@@ -141,6 +190,14 @@ def home(io,cfg,frame,report):
                 blocked = 0
                 route(io,cfg,steps("A/.36 W+SPACE/.15 W/1.45 W+SPACE/.15 W/1.7 W+SPACE/.15 W/2.65 S/.50"))
                 continue
+            from pads import row
+            y=row(shot)
+            if y is not None and 315<y<490 and i%2==0:
+                io.hold("W",.23)
+                previous=None
+            elif y is not None and y>760 and i%2==0:
+                io.hold("S",.18)
+                previous=None
             if previous is not None and stalled(previous, shot):
                 blocked += 1
             else:
@@ -152,7 +209,7 @@ def home(io,cfg,frame,report):
                 recovered = True
                 previous = None
                 blocked = 0
-                io.hold("W", .32)
+                io.hold("S", .32)
                 io.hold(key + " SPACE", .15)
                 continue
             previous = shot

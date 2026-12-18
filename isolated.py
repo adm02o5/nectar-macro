@@ -1,5 +1,6 @@
 """Foreground-only Roblox session on Windows."""
 import os
+import ctypes
 import time
 import threading
 import psutil
@@ -44,6 +45,19 @@ class Session:
             h = gui.GetForegroundWindow()
             if h and player(h) and gui.GetWindowText(h).lower().startswith("roblox"):
                 self.hwnd = h
+                # Resize only a normal, decorated window. Leave fullscreen alone.
+                if (gui.GetWindowLong(h,c.GWL_STYLE) & c.WS_CAPTION and
+                        not ctypes.windll.user32.IsZoomed(h)):
+                    monitor = api.MonitorFromWindow(h, 2)
+                    x,y,r,b = api.GetMonitorInfo(monitor)["Work"]
+                    l,t,right,bottom = gui.GetWindowRect(h)
+                    _,_,w,height = gui.GetClientRect(h)
+                    dx,dy = right-l-w,bottom-t-height
+                    scale = min(1,(r-x-dx)/1280,(b-y-dy)/1040)
+                    width = round(1280*scale)+dx
+                    height = round(1040*scale)+dy
+                    gui.SetWindowPos(h,0,(x+r-width)//2,(y+b-height)//2,width,height,
+                                     c.SWP_NOZORDER | c.SWP_NOACTIVATE | 0x4000)
                 self.ready = True
                 return
         raise RuntimeError("Откройте Roblox Player и оставьте его активным")
@@ -106,7 +120,7 @@ class Remote(Controls):
         if code == k.BTN_LEFT:
             api.mouse_event(c.MOUSEEVENTF_LEFTDOWN if state else c.MOUSEEVENTF_LEFTUP,0,0,0,0)
         else:
-            api.keybd_event(code, api.MapVirtualKey(code,0), 0 if state else c.KEYEVENTF_KEYUP, 0)
+            api.keybd_event(code, ctypes.windll.user32.MapVirtualKeyW(code,0), 0 if state else c.KEYEVENTF_KEYUP, 0)
 
     def syn(self):
         pass
@@ -118,7 +132,7 @@ class Remote(Controls):
                 return
             left,top,w,h = self.session.rect()
             pos = left+int(x*w/1280), top+int(y*h/1040)
-            if gui.GetAncestor(gui.WindowFromPoint(pos),2) != self.session.hwnd:
+            if ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(pos),2) != self.session.hwnd:
                 raise RuntimeError("Окно игры перекрыто")
             api.SetCursorPos(pos)
             if mask == 1:

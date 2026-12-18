@@ -1,33 +1,35 @@
-import subprocess
+import hashlib
+import io
+import json
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 import updater
 
 
 class Updates(unittest.TestCase):
-    def test_update(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src, dst = Path(tmp)/"source", Path(tmp)/"client"
-            def git(*args):
-                subprocess.run(["git", "-C", src, *args], check=True)
-            src.mkdir()
-            git("init","-q","-b","main")
-            def publish(value):
-                (src/"app.py").write_text(value)
-                git("add","app.py")
-                git("-c","user.name=test","-c","user.email=test@example.org",
-                    "commit","-qm",value)
-            publish("first")
-            git("clone","-q",str(src),str(dst))
-            with patch.object(updater,"ROOT",dst), patch.object(updater,"URL",str(src)):
-                (dst/"config.json").write_text("private")
-                publish("second")
-                self.assertIn("Обновлено",updater.update())
-                self.assertEqual((dst/"app.py").read_text(),"second")
-                self.assertEqual((dst/"config.json").read_text(),"private")
-                (dst/"app.py").write_text("local")
-                publish("third")
-                self.assertIn("пропущено",updater.update())
-                self.assertEqual((dst/"app.py").read_text(),"local")
+    def test_release(self):
+        blob = b"fixture"
+        meta = {"tag_name":"v1.0.1", "assets":[{"name":"NectarMacro.exe",
+                "digest":"sha256:"+hashlib.sha256(blob).hexdigest()}]}
+        def api():
+            return io.BytesIO(json.dumps(meta).encode())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updater,"DATA",Path(tmp)), \
+                patch.object(updater.sys,"frozen",True,create=True), \
+                patch.object(updater.urllib.request,"urlopen") as request, \
+                patch.object(updater.subprocess,"Popen") as run:
+            request.side_effect = [api(), io.BytesIO(b"corrupt")]
+            updater.launch()
+            run.assert_not_called()
+            request.side_effect = [api(),io.BytesIO(blob)]
+            with self.assertRaises(SystemExit):
+                updater.launch()
+            run.assert_called_once()
+            request.side_effect = OSError()
+            with self.assertRaises(SystemExit):
+                updater.launch()
+            self.assertEqual(run.call_count,2)
+            Path(tmp,".no-update").touch()
+            updater.launch()
+            self.assertEqual(run.call_count,2)

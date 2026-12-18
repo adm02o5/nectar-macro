@@ -1,24 +1,26 @@
-import socket
-import struct
 import unittest
-from evdev import ecodes as k
-from isolated import Remote, connect, read_exact
+from unittest.mock import patch, Mock
+from isolated import Remote, Session, api, gui, c
+from movement import k
 
 
-class ProtocolTest(unittest.TestCase):
-    def test_packets(self):
-        a,b = socket.socketpair()
-        with a,b:
-            a.settimeout(1)
-            b.settimeout(1)
-            version = b"RFB 003.008\n"
-            b.sendall(version + bytes([1,1]) + bytes(4) + struct.pack(">HH",1920,1080) + bytes(20))
-            io = Remote.__new__(Remote)
-            io.sock = a
-            io.x, io.y = connect(a)
-            self.assertEqual(read_exact(b,14),version+b"\x01\x01")
-            for key in [k.KEY_W, k.BTN_LEFT]:
-                for state in [1,0]:
-                    io.write(k.EV_KEY,key,state)
-            self.assertEqual(read_exact(b,28),bytes.fromhex(
-                "0401000000000077 0400000000000077 050103c0021c 050003c0021c"))
+class WindowsTests(unittest.TestCase):
+    def test_api(self):
+        for f in (api.GetMonitorInfo,api.MonitorFromWindow,api.GetAsyncKeyState,
+                  api.SetCursorPos,api.keybd_event,api.mouse_event,
+                  gui.GetWindowLong,gui.GetWindowRect,gui.SetWindowPos,
+                  gui.ClientToScreen,gui.WindowFromPoint,gui.IsIconic):
+            self.assertTrue(callable(f))
+
+    def test_input(self):
+        r=Remote.__new__(Remote)
+        r.session=Mock()
+        with patch.object(api,"keybd_event") as key:
+            r.session.focused.return_value=True
+            r.write(1,k.KEY_W,1)
+            r.session.focused.return_value=False
+            with self.assertRaises(RuntimeError):
+                r.write(1,k.KEY_A,1)
+            r.write(1,k.KEY_W,0)
+            self.assertEqual(key.call_count,2)
+            self.assertEqual(key.call_args.args[2],c.KEYEVENTF_KEYUP)

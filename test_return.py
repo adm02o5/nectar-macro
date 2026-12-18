@@ -39,3 +39,16 @@ class ReturnTests(unittest.TestCase):
         self.assertIsNone(pads.row(np.zeros_like(f)))
         pine.approach_pads(self.io,self.cfg,lambda:f,Mock())
         self.assertEqual(len([x for x in self.io.hold.call_args_list if x.args[0]=="W"]),1)
+
+    @patch("pine.hint",return_value=False)
+    @patch("pads.row",return_value=610)
+    @patch("pine.scene.predict",side_effect=[("road",.99),("hive",.98)])
+    def test_shop_before_hive(self,model,row,hint):
+        pine.approach_pads(self.io,self.cfg,lambda:self.shot,Mock())
+        self.assertEqual(model.call_count,2)
+        self.assertEqual(sum(c.args[0]=="W" for c in self.io.hold.call_args_list),2)
+
+    @patch("pine.hint",return_value=True)
+    def test_no_move_when_honey_visible(self,hint):
+        pine.sweep_back(self.io,self.cfg,lambda:self.shot,Mock())
+        self.io.hold.assert_not_called()

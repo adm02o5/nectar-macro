@@ -148,17 +148,20 @@ def approach_pads(io,cfg,frame,report):
     io.hold("W",.86*scale)
     io.hold("",.45)
     seen=False
-    for _ in range(16):
+    for _ in range(26):
         shot=frame()
         if hint(shot,"honey") or hint(shot,"idle"):
             return
         y=row(shot)
         kind,score=scene.predict(shot)
-        if kind=="hive" and score>.90 and y is not None and 495<=y<525:
+        if kind=="road" and score>.85:
+            if y is not None:report("Nectar AI • площадка на дороге, продолжаю к ульям")
+            y=None
+        if kind=="hive" and score>.90 and y is not None and 535<=y<=730:
             report("Nectar AI • ряд ульев и площадка подтверждены")
             return
         report("Подход к площадкам")
-        if y is not None and 525 <= y <= 760:
+        if y is not None and 535 <= y <= 750:
             report("Вижу площадки • останавливаю движение вперёд")
             return
         if y is not None and y>760:
@@ -176,7 +179,8 @@ def approach_pads(io,cfg,frame,report):
         io.hold("",.22)
         shot=frame()
         y=row(shot)
-        if hint(shot,"honey") or hint(shot,"idle") or (y is not None and 465<y<740):
+        kind,score=scene.predict(shot)
+        if hint(shot,"honey") or hint(shot,"idle") or (y is not None and 465<y<740 and not (kind=="road" and score>.85)):
             return
     raise RuntimeError("Не вижу ряд площадок. Сохраняю пыльцу")
 
@@ -202,7 +206,7 @@ def search(io,cfg,frame,report):
                 crossed=True
                 previous = None
                 blocked = 0
-                route(io,cfg,steps("A/.36 W+SPACE/.15 W/1.45 W+SPACE/.15 W/1.7 W+SPACE/.15 W/2.65 S/.50"))
+                route(io,cfg,steps("A/.36 W+SPACE/.15 W/1.45 W+SPACE/.15 W/1.7 W+SPACE/.15 W/2.65 S/.80"))
                 continue
             from pads import row
             y=row(shot)
@@ -228,6 +232,41 @@ def search(io,cfg,frame,report):
                 continue
             previous = shot
             io.hold(key,.36)
+    sweep_back(io,cfg,frame,report)
+
+
+def sweep_back(io,cfg,frame,report):
+    # The right-hand ramp can pin the player behind the white discs.
+    # Return one lane closer to the camera and recheck every short step.
+    from pads import row
+    report("Улей не найден • проверяю площадки справа налево")
+    for _ in range(3):
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            return
+        y=row(shot)
+        if y is not None and y<685:
+            break
+        io.hold("S",.21)
+        io.hold("",.20)
+    for i in range(65):
+        if i==31:
+            report("Повторная проверка от левого края")
+            io.hold("S",.22)
+            io.hold("",.25)
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            io.hold("",.22)
+            shot=frame()
+            if hint(shot,"honey") or hint(shot,"idle"):
+                report("Свой улей подтверждён")
+                return
+        y=row(shot)
+        if i%3==0 and y is not None:
+            if y>710:io.hold("S",.17)
+            elif 330<y<475:io.hold("W",.17)
+        io.hold("A" if i<31 else "D",.26)
+        io.hold("",.28)
     raise RuntimeError("Не вижу свой улей. Конвертация отменена")
 
 

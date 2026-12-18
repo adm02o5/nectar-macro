@@ -1,4 +1,5 @@
-"""Foreground-only Roblox session on Windows."""
+"""Foreground and optional window-only Roblox session on Windows."""
+import background
 import os
 import ctypes
 import time
@@ -28,6 +29,7 @@ def player(hwnd):
 
 
 class Session:
+    background = False
     ready = False
     attached = True
     address = DATA / "session"
@@ -74,7 +76,14 @@ class Session:
             raise RuntimeError("Разверните окно Roblox")
         return x, y, w, h
 
+    def target(self):
+        if not self.ready or not self.hwnd or not player(self.hwnd):
+            raise RuntimeError("Окно Roblox закрыто")
+        return self.hwnd
+
     def capture(self):
+        if self.background:
+            return background.capture(self.target())
         x,y,w,h = self.rect()
         with mss.mss() as screen:
             frame = np.array(screen.grab((x,y,x+w,y+h)))[:,:,:3]
@@ -106,7 +115,7 @@ class Remote(Controls):
                 if not self.session.hwnd or not gui.IsWindow(self.session.hwnd):
                     self.session.close()
                     break
-                if not self.session.focused() or api.GetAsyncKeyState(c.VK_F2) & 32768:
+                if (gui.IsIconic(self.session.hwnd) or (not self.session.background and not self.session.focused())) or api.GetAsyncKeyState(c.VK_F2) & 32768:
                     self.pause()
                 elif api.GetAsyncKeyState(c.VK_F1) & 32768:
                     self.active.set()
@@ -115,6 +124,10 @@ class Remote(Controls):
             self.stop()
 
     def write(self, kind, code, state):
+        if self.session.background:
+            if not state and not player(self.session.hwnd):
+                return
+            return background.send(self.session.target(),code,state)
         if state and not self.session.focused():
             raise RuntimeError("Фокус потерян • ввод остановлен")
         if code == k.BTN_LEFT:
@@ -130,6 +143,8 @@ class Remote(Controls):
         with self.lock:
             if self.done or not self.active.is_set():
                 return
+            if self.session.background:
+                return background.mouse(self.session.target(),x,y,mask)
             left,top,w,h = self.session.rect()
             pos = left+int(x*w/1280), top+int(y*h/1040)
             if ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(pos),2) != self.session.hwnd:

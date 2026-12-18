@@ -15,6 +15,7 @@ class WindowsTests(unittest.TestCase):
     def test_input(self):
         r=Remote.__new__(Remote)
         r.session=Mock()
+        r.session.background=False
         with patch.object(api,"keybd_event") as key:
             r.session.focused.return_value=True
             r.write(1,k.KEY_W,1)

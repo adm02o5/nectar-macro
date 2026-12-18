@@ -105,6 +105,12 @@ class App(tk.Tk):
                        activeforeground=GOLD).grid(row=6, column=1, sticky="w")
         tk.Label(form,text="Ульи считаются слева направо, если смотреть на соты. В режиме «Авто» первым проверяется № 4.\nМаршрут Pine Tree проверен от № 2. Для остальных ульев время рассчитано приблизительно.",
                  justify="left",bg=PANEL,fg=SOFT).grid(row=7,column=0,columnspan=2,sticky="w",pady=12)
+        self.background = tk.BooleanVar(value=self.cfg.get("background",False))
+        tk.Checkbutton(form,text="Фоновый режим Windows 11 • экспериментальный",
+                       variable=self.background,bg=PANEL,fg=INK,selectcolor=BG,
+                       activebackground=PANEL,activeforeground=GOLD).grid(row=3,column=0,columnspan=2,sticky="w")
+        tk.Label(form,text="После открытия Roblox перейдите в браузер. Не сворачивайте игру. Изменения действуют со следующего старта.",
+                 bg=PANEL,fg=SOFT).grid(row=4,column=0,columnspan=2,sticky="w")
         tools=tk.Frame(form,bg=PANEL)
         tools.grid(row=8,column=0,columnspan=2,sticky="w",pady=8)
         self.inspect = button(tools, "Проверить шкалу", lambda: self.start(True))
@@ -143,7 +149,7 @@ class App(tk.Tk):
                 self.slot_label.set(f"  Сейчас №{self.claimed}")
             self.write("Подключено к текущей игре. Оставьте первое окно приложения открытым.")
         else:
-            self.write("После «Старт» оставьте Roblox активным. После смены окна вернитесь в игру и нажмите F1.")
+            self.write("Фон • не сворачивайте окно Roblox" if self.background.get() else "После «Старт» оставьте Roblox активным. После смены окна вернитесь в игру и нажмите F1.")
         self.write(f"Windows {VERSION} • {status}")
         self.tour=Tour(self,tabs)
         self.protocol("WM_DELETE_WINDOW", self.exit_app)
@@ -174,6 +180,7 @@ class App(tk.Tk):
             if min(x, y) < 0 or min(w, h) <= 0:
                 raise ValueError("Проверьте область шкалы")
             cfg.update(self.quests.settings())
+            cfg["background"]=self.background.get()
             cfg["auto_speed"]=True
             cfg["hive"]=startup.preference(cfg["hive"])
             cfg["output"] = ""
@@ -269,6 +276,9 @@ class App(tk.Tk):
                     raise
                 if self.cancel.is_set():
                     return
+            self.session.background = cfg["background"]
+            if self.session.background:
+                self.events.put("Фон • перейдите в браузер, оставив Roblox открытым")
             with ExitStack() as stack:
                 io = Remote(cfg["keyboard"], stack, self.session)
                 self.io = io
@@ -360,6 +370,9 @@ if __name__ == "__main__":
             a.update()
             a.tour.begin()
             a.update()
+            import background
+            assert background.capture(a.winfo_id()).shape == (1040,1280,3)
+            background.send(a.winfo_id(),87,False)
             a.save()
             assert CONFIG.exists()
             import numpy as np

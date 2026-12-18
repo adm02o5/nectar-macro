@@ -53,6 +53,14 @@ def claim(io, cfg, capture, report):
         io.wait()
         return vision.check_game(capture())
     shot()
+    if cfg.get("background"):
+        report("Проверка фона • переключитесь в браузер в течение 30 секунд")
+        for _ in range(60):
+            if not io.session.focused():
+                break
+            io.hold("",.5)
+        else:
+            raise RuntimeError("Для проверки нужно переключиться в браузер")
     for _ in range(12):
         io.wait()
         io.pointer(640,520,16)
@@ -68,6 +76,10 @@ def claim(io, cfg, capture, report):
         measured = movespeed.calibrate(io,shot)
         if not spawn(shot()):
             raise RuntimeError("После измерения не вижу стартовую площадку. Движение остановлено")
+        if cfg.get("background"):
+            if measured is None or io.session.focused():
+                raise RuntimeError("Движение в фоне не подтверждено. Отключите фоновый режим.")
+            report("Движение в фоне подтверждено")
         if measured is not None:
             cfg["speed"]=measured
             cfg["measured_speed"]=measured

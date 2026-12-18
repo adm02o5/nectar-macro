@@ -18,17 +18,17 @@ class Panel:
         right.pack(side="left",expand=True,fill="both")
         launch=tk.Frame(left,bg=PANEL)
         launch.pack(fill="x",pady=(0,5))
-        self.run_button=button(launch,"▶   Выполнять квесты",app.start_quests,BLUE)
+        self.run_button=button(launch,"Выполнять квесты",app.start_quests,BLUE)
         self.run_button.pack_configure(fill="x",expand=True,padx=0)
         label(left,"Цели сбора на полях из очереди • журнал EN").pack(fill="x",pady=(0,10))
-        label(left,"СБОР И НАВИГАЦИЯ",GOLD).pack(fill="x")
+        label(left,"Сбор и навигация",GOLD).pack(fill="x")
         for key,title in [("tokens","Нейросеть • подходить к токенам β"),
                           ("steer","Коррекция по расположению цветов"),
                           ("quest_mode","Включать квесты и при обычном старте"),
                           ("auto_npc","При «Talk to» посетить выбранного NPC")]:
             var=self.options[key]=tk.BooleanVar(value=cfg.get(key,key in ("tokens","steer")))
             check(left,title,var).pack(fill="x")
-        label(left,"СОБЕСЕДНИК",GOLD).pack(fill="x",pady=(8,0))
+        label(left,"Собеседник",GOLD).pack(fill="x",pady=(8,0))
         self.npc=tk.StringVar(value=cfg.get("npc","Black Bear"))
         self.routes=cfg.get("npc_routes",{"Black Bear":quests.BLACK_ROUTE})
         self.current=self.npc.get()
@@ -39,7 +39,7 @@ class Panel:
         self.path_note.pack(fill="x",pady=8)
         self.select()
         ttk.Button(left,text="Подойти и поговорить",command=lambda:app.start("talk")).pack(fill="x")
-        label(right,"ЖУРНАЛ ЗАДАНИЙ   /   EN",GOLD).pack(fill="x")
+        label(right,"Журнал заданий · EN",GOLD).pack(fill="x")
         self.summary=label(right,"")
         self.summary.configure(wraplength=465,justify="left")
         self.summary.pack(fill="x",pady=6)

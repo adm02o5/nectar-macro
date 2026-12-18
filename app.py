@@ -37,7 +37,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("Nectar Macro • Roblox")
         self.configure(bg=BG)
-        self.minsize(950, 745)
+        self.minsize(960, 744)
         self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text())
         self.session = None
         self.shutdown_pending = False
@@ -51,10 +51,10 @@ class App(tk.Tk):
         self.percent = tk.StringVar(value="—")
         self.ready = tk.BooleanVar(value=self.cfg["calibrated"])
         style(self)
-        self.geometry("1000x760")
+        self.geometry("1104x804")
         def row(color=PANEL):
             box = tk.Frame(self, bg=color, padx=8, pady=4)
-            box.pack(fill="x", padx=9, pady=2)
+            box.pack(fill="x", padx=16, pady=4)
             return box
 
         top = row(BG)
@@ -70,17 +70,17 @@ class App(tk.Tk):
         self.fields["hive"]=tk.StringVar(value="Авто" if choice=="auto" else str(choice))
         self.once=tk.BooleanVar(value=True)
         tabs=ttk.Notebook(self,height=416)
-        tabs.pack(fill="both",expand=True,padx=8,pady=2)
+        tabs.pack(fill="both",expand=True,padx=16,pady=4)
         self.editor=Editor(tabs,self.cfg)
-        form=tk.Frame(tabs,bg=PANEL,padx=18,pady=15)
+        form=tk.Frame(tabs,bg=PANEL,padx=16,pady=16)
         tabs.add(form,text="Система")
         self.quests=quest_panel.Panel(self,tabs)
         self.live = Live(self,tabs)
         self.gather=Gather(self,tabs)
-        for i,title in enumerate(["✿  Сбор","▣  Статус","Поля","Квесты и ИИ","События","Мобы","Диспенсеры","Бустеры","Кашпо","⚙  Система"]):
+        for i,title in enumerate(["Сбор","Статус","Поля","Квесты и ИИ","События","Мобы","Диспенсеры","Бустеры","Кашпо","Система"]):
             tabs.tab(i,text=title)
         self.guide=Guide(self,tabs)
-        button(top,"Гайд для новичков",lambda:tabs.select(self.guide.page),BLUE).pack_configure(side="right")
+        button(top,"Обучение",lambda:tabs.select(self.guide.page)).pack_configure(side="right")
         tabs.select(self.gather.page)
         underline(tabs)
         form.columnconfigure(1, weight=1)
@@ -112,13 +112,13 @@ class App(tk.Tk):
         tk.Label(meter,text="Рюкзак",bg=PANEL,fg=SOFT).pack(side="left")
         tk.Label(meter,textvariable=self.percent,bg=PANEL,fg=INK,width=8).pack(side="right")
         self.bar=ttk.Progressbar(meter,maximum=100)
-        self.bar.pack(fill="x",padx=10,pady=5)
+        self.bar.pack(fill="x",padx=12,pady=5)
         actions=row(BG)
-        self.start_btn=button(actions,"▶   Старт",lambda:self.start(False),BLUE)
-        self.quest_btn=button(actions,"Выполнять квесты",self.start_quests,BLUE)
-        button(actions,"Ⅱ Пауза F2",self.pause,BLUE)
-        button(actions,"■ Стоп F3",self.stop,BLUE)
-        tk.Label(actions,text="F1 Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
+        self.start_btn=button(actions,"   Старт   ",lambda:self.start(False),GOLD)
+        self.quest_btn=button(actions,"Выполнять квесты",self.start_quests)
+        button(actions,"Пауза   F2",self.pause)
+        button(actions,"Стоп   F3",self.stop)
+        tk.Label(actions,text="F1  Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
         self.view_btn=button(actions,"Просмотр игры",lambda:tabs.select(self.live.page))
         self.desktop_btn=button(actions,"На рабочий стол",self.desktop)
         for control in actions.winfo_children():
@@ -127,7 +127,7 @@ class App(tk.Tk):
         self.view_btn.pack_configure(side="right",padx=0)
         self.log=tk.Text(self,height=2,bg=PANEL,fg=SOFT,relief="flat",padx=8,pady=4,
                          state="disabled",wrap="word",font="Inter 9")
-        self.log.pack(padx=9,pady=(0,7),fill="x")
+        self.log.pack(padx=16,pady=(0,8),fill="x")
         self.session = existing_session()
         if self.session:
             speed_file = self.session.address.with_name("walk-speed")
@@ -144,7 +144,7 @@ class App(tk.Tk):
                 self.slot_label.set(f"  Сейчас №{self.claimed}")
             self.write("Подключено к текущей игре. Оставьте первое окно приложения открытым.")
         else:
-            self.write("Игра запустится в фоне после нажатия «Старт».")
+            self.write("Нажмите «Старт», чтобы открыть игру в фоне")
         if len(sys.argv) == 3 and sys.argv[1] == "--updated":
             self.write(sys.argv[2])
         self.tour=Tour(self,tabs)

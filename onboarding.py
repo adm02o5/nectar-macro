@@ -4,7 +4,7 @@ from pathlib import Path
 import tkinter as tk
 from theme import BLUE, PANEL, INK, SOFT, button
 
-ACCENT="#ffda64"
+ACCENT="#ffca60"
 
 
 class Tour:

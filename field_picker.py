@@ -49,14 +49,14 @@ class Stamps:
             available = name in picker.values
             tile = tk.Button(panel, image=self.large[name], text=name if available else "В очереди",
                              compound="top", font="Inter 9", relief="flat", bd=0,
-                             bg="#184c76" if picker.get()==name else BG, fg=INK,
+                             bg="#514128" if picker.get()==name else BG, fg=INK,
                              activebackground=BLUE, activeforeground=INK, disabledforeground=SOFT,
                              command=lambda n=name:select(n), cursor="hand2" if available else "",
                              state="normal" if available else "disabled")
-            tile.grid(row=i//6+1,column=i%6,padx=3,pady=3,sticky="nsew")
+            tile.grid(row=i//6+1,column=i%6,padx=4,pady=4,sticky="nsew")
             if available:
                 base=tile["bg"]
-                tile.bind("<Enter>",lambda e:e.widget.configure(bg="#395672"))
+                tile.bind("<Enter>",lambda e:e.widget.configure(bg="#424347"))
                 tile.bind("<Leave>",lambda e,b=base:e.widget.configure(bg=b))
                 tile.bind("<Escape>",self.close)
                 tile.bind("<Return>",lambda e:e.widget.invoke())
@@ -77,5 +77,5 @@ class FieldPicker(tk.Button):
 
     def set(self, name):
         self.value=name
-        self.configure(image=self.stamps.small.get(name,""),text="  "+name+"    ▾" if name else "Все поля добавлены",
+        self.configure(image=(self.stamps.large if getattr(self,"featured",False) else self.stamps.small).get(name,""),text="  "+name+"    ▾" if name else "Все поля добавлены",
                        state="normal" if name else "disabled")

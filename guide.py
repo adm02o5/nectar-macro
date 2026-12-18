@@ -41,7 +41,7 @@ class Guide:
     def __init__(self, app, tabs):
         self.tabs=tabs
         self.page=tk.Frame(tabs,bg=PANEL,padx=12,pady=12)
-        tabs.add(self.page,text="?  Гайд")
+        tabs.add(self.page,text="Гайд")
         side=tk.Frame(self.page,bg=BG,padx=8,pady=8)
         side.pack(side="left",fill="y",padx=(0,16))
         self.replay=button(side,"Пройти обучение",lambda:app.tour.begin(),BLUE)

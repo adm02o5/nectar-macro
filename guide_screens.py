@@ -1,47 +1,45 @@
-"""Annotated, read-only screenshots. Coordinates refer to the 950 × 745 captures."""
+"""Annotated, read-only screenshots. Coordinates refer to the 1104 × 804 captures."""
 from pathlib import Path
 import tkinter as tk
 from theme import PANEL, INK, SOFT, BLUE
 
 # Caption, arrow origin and bounding box of the real control.
-SCREENS = [
-    ("start", [
-        ("Выберите поле", (535,219), (449,113,805,151)),
-        ("Улей «Авто»", (274,523), (123,548,222,587)),
-        ("Один цикл", (801,490), (827,548,930,587)),
-        ("Проверить план", (662,75), (666,5,819,44)),
-        ("Старт", (134,611), (14,650,117,692))]),
-    ("queue", [
-        ("Выбор поля", (661,293), (646,352,806,391)),
-        ("Добавить", (902,287), (811,352,932,391)),
-        ("Выбор строки", (308,549), (79,469,393,508)),
-        ("Порядок полей", (115,193), (19,151,66,249)),
-        ("Сохранить", (900,87), (822,4,937,45))]),
-    ("status", [
-        ("Статус", (196,148), (74,53,160,91)),
-        ("Показать игру", (811,477), (813,559,933,598)),
-        ("На весь экран", (659,483), (696,559,811,598)),
-        ("Пауза", (306,556), (286,649,422,693)),
-        ("Стоп", (499,554), (424,649,554,693))]),
-    ("quests", [
-        ("Квесты и ИИ", (403,116), (202,51,297,91)),
-        ("Выберите NPC", (391,346), (20,317,320,357)),
-        ("Автовизит", (399,241), (22,261,321,287)),
-        ("Старт квестов", (98,194), (20,100,321,141)),
-        ("Чтение журнала", (593,481), (337,557,932,598))]),
-    ("tasks", [
-        ("Выбор задачи", (187,206), (23,134,277,174)),
-        ("Проверьте путь", (522,466), (306,374,777,411)),
-        ("Интервал", (366,309), (411,200,600,235)),
-        ("Задержка", (851,295), (725,201,918,235)),
-        ("Проверить план", (645,83), (666,5,819,44))]),
-    ("system", [
-        ("Система", (574,84), (644,52,731,91)),
-        ("Клавиатура", (794,208), (223,105,924,150)),
-        ("Сохранить", (886,88), (822,4,937,45)),
-        ("Проверка шкалы", (181,399), (25,274,189,315)),
-        ("Остановить", (562,553), (422,649,555,693))]),
-]
+SCREENS = [('start',
+  [('Выберите поле', (350, 166), (90, 148, 288, 312)),
+   ('Улей «Авто»', (260, 544), (129, 604, 223, 638)),
+   ('Один цикл', (922, 552), (979, 610, 1074, 632)),
+   ('Проверить план', (800, 104), (844, 8, 975, 46)),
+   ('Старт', (146, 666), (24, 706, 99, 744))]),
+ ('queue',
+  [('Выбор поля', (850, 290), (832, 364, 988, 400)),
+   ('Добавить', (1030, 286), (996, 363, 1086, 401)),
+   ('Выбор строки', (264, 550), (74, 443, 390, 483)),
+   ('Порядок полей', (132, 132), (18, 150, 62, 242)),
+   ('Сохранить', (1020, 106), (983, 8, 1080, 46))]),
+ ('status',
+  [('Статус', (158, 152), (66, 56, 124, 99)),
+   ('Показать игру', (1000, 520), (963, 609, 1076, 641)),
+   ('На весь экран', (850, 515), (844, 609, 957, 641)),
+   ('Пауза', (230, 624), (251, 706, 333, 744)),
+   ('Стоп', (430, 620), (341, 706, 418, 744))]),
+ ('quests',
+  [('Квесты и ИИ', (382, 118), (174, 56, 268, 99)),
+   ('Выберите NPC', (412, 370), (32, 331, 326, 365)),
+   ('Автовизит', (410, 255), (32, 275, 326, 297)),
+   ('Старт квестов', (136, 207), (32, 112, 326, 150)),
+   ('Чтение журнала', (601, 504), (348, 606, 1072, 638))]),
+ ('tasks',
+  [('Выбор задачи', (190, 246), (30, 142, 287, 182)),
+   ('Проверьте путь', (522, 492), (318, 388, 810, 410)),
+   ('Интервал', (375, 324), (421, 248, 678, 282)),
+   ('Задержка', (890, 342), (805, 248, 1062, 282)),
+   ('Проверить план', (736, 88), (844, 8, 975, 46))]),
+ ('system',
+  [('Система', (552, 88), (617, 56, 689, 99)),
+   ('Клавиатура', (842, 226), (233, 121, 1070, 161)),
+   ('Сохранить', (970, 100), (983, 8, 1080, 46)),
+   ('Проверка шкалы', (210, 416), (34, 292, 174, 330)),
+   ('Остановить', (466, 620), (341, 706, 418, 744))])]
 
 
 def annotate(canvas, photo, marks, scale=1, active=None):
@@ -54,7 +52,7 @@ def annotate(canvas, photo, marks, scale=1, active=None):
         l,t,r,b=[v*scale for v in box]
         # Point at the nearest edge, keeping all button text visible.
         tx,ty=max(l,min(r,x)),max(t,min(b,y))
-        color="#ffdc60"
+        color="#ffca60"
         for stroke,width in (("#101318",5),(color,2)):
             canvas.create_rectangle(l,t,r,b,outline=stroke,width=width)
             canvas.create_line(x,y,tx,ty,fill=stroke,width=width+1,arrow="last",
@@ -68,10 +66,10 @@ def illustration(body,index):
     name,marks=SCREENS[index]
     original=tk.PhotoImage(master=body,file=str(Path(__file__).with_name("guide_images")/(name+".png")))
     panel=tk.Frame(body,bg=PANEL)
-    preview=tk.Canvas(panel,width=475,height=373,highlightthickness=0,cursor="hand2")
+    preview=tk.Canvas(panel,width=368,height=268,highlightthickness=0,cursor="hand2")
     preview.pack(side="left")
-    preview.photo=original.subsample(2)
-    annotate(preview,preview.photo,marks,.5)
+    preview.photo=original.subsample(3)
+    annotate(preview,preview.photo,marks,1/3)
     keys=tk.Frame(panel,bg=PANEL)
     keys.pack(side="left",padx=(8,0))
 
@@ -83,9 +81,9 @@ def illustration(body,index):
         win.bind("<Escape>",lambda e:win.destroy())
         bar=tk.Frame(win,bg=PANEL)
         bar.pack(fill="x")
-        screen=tk.Canvas(win,width=min(950,win.winfo_screenwidth()-60),
-                         height=min(745,win.winfo_screenheight()-160),highlightthickness=0,
-                         scrollregion=(0,0,950,745),bg=PANEL,cursor="fleur")
+        screen=tk.Canvas(win,width=min(1104,win.winfo_screenwidth()-60),
+                         height=min(804,win.winfo_screenheight()-160),highlightthickness=0,
+                         scrollregion=(0,0,1104,804),bg=PANEL,cursor="fleur")
         screen.pack()
         screen.bind("<Button-1>",lambda e:screen.scan_mark(e.x,e.y))
         screen.bind("<B1-Motion>",lambda e:screen.scan_dragto(e.x,e.y,gain=1))
@@ -95,8 +93,8 @@ def illustration(body,index):
             annotate(screen,original,marks,active=i)
             screen.update_idletasks()
             x,y=marks[i-1][1] if i else (0,0)
-            screen.xview_moveto(max(0,x-screen.winfo_width()/2)/950)
-            screen.yview_moveto(max(0,y-screen.winfo_height()/2)/745)
+            screen.xview_moveto(max(0,x-screen.winfo_width()/2)/1104)
+            screen.yview_moveto(max(0,y-screen.winfo_height()/2)/804)
             info.configure(text=marks[i-1][0] if i else "Снимок экрана")
         for i in range(len(marks)+1):
             tk.Button(bar,text=str(i) if i else "Все",command=lambda n=i:show(n),
@@ -109,7 +107,7 @@ def illustration(body,index):
     preview.bind("<Button-1>",lambda e:zoom())
     tk.Label(keys,text="Куда нажать",bg=PANEL,fg=INK,font="Inter 10 bold").pack(anchor="w",pady=6)
     for i,(caption,_,_) in enumerate(marks,1):
-        tk.Button(keys,text=f"{i}  {caption}",command=lambda n=i:zoom(n),fg="#ffdc60",
+        tk.Button(keys,text=f"{i}  {caption}",command=lambda n=i:zoom(n),fg="#ffca60",
                   font="Inter 9",bg=PANEL,activebackground=BLUE,activeforeground=INK,
                   relief="flat",cursor="hand2",anchor="w",padx=0).pack(fill="x",pady=3)
     tk.Button(keys,text="Увеличить ↗",command=zoom,relief="flat",bg=BLUE,fg=INK,

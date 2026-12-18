@@ -4,18 +4,18 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
-BG, PANEL, INK, SOFT, GOLD = "#303235", "#222427", "#f4f6f8", "#bfc4cb", "#83c5ff"
-SURFACE, MINT, PURPLE = "#383b40", "#61b7ff", "#b2d8fa"
+BG, PANEL, INK, SOFT, GOLD = "#161719", "#212225", "#f6f5f2", "#b8b9bc", "#ffca60"
+SURFACE, MINT, PURPLE = "#303135", "#ffca60", "#ffda88"
 
 
-BLUE="#1179cb"
+BLUE="#45464b"
 
 def style(root):
     root.option_add("*highlightThickness",0)
     root.option_add("*Font", "Inter 10")
     root.option_add("*TCombobox*Listbox.background", SURFACE)
     root.option_add("*TCombobox*Listbox.foreground", INK)
-    root.option_add("*TCombobox*Listbox.selectBackground", "#176aa8")
+    root.option_add("*TCombobox*Listbox.selectBackground", "#58472c")
     s=ttk.Style(root)
     s.theme_use("clam")
     s.configure(".",background=PANEL,foreground=INK,font="Inter 10",borderwidth=0)
@@ -24,26 +24,27 @@ def style(root):
         s.configure(name,padding=6,background=SURFACE,fieldbackground=SURFACE,
                     arrowcolor=PURPLE,foreground=INK,insertcolor=INK,bordercolor=SURFACE,
                     lightcolor=SURFACE,darkcolor=SURFACE)
-        s.map(name,background=[("active","#485464")],fieldbackground=[("readonly",SURFACE)],
+        s.map(name,background=[("active","#404146")],fieldbackground=[("readonly",SURFACE)],
               foreground=[("disabled",SOFT),("readonly",INK)],selectbackground=[("readonly",SURFACE)],
               selectforeground=[("readonly",INK)])
-    s.configure("Vertical.TScrollbar",background="#52585f",troughcolor=PANEL,arrowcolor=SOFT,
+    s.configure("Vertical.TScrollbar",background="#424348",troughcolor=PANEL,arrowcolor=SOFT,
                 bordercolor=PANEL,lightcolor=SURFACE,darkcolor=SURFACE)
-    s.configure("Treeview",lightcolor=PANEL,darkcolor=PANEL,background=PANEL,foreground=INK,fieldbackground=PANEL,rowheight=38,bordercolor=PANEL)
+    s.configure("Treeview",lightcolor=PANEL,darkcolor=PANEL,background=PANEL,foreground=INK,fieldbackground=PANEL,rowheight=40,bordercolor=PANEL)
     s.configure("Treeview.Heading",background=SURFACE,foreground=SOFT,padding=6,relief="flat")
-    s.map("Treeview",background=[("selected","#184c76")],foreground=[("selected","white")])
+    s.map("Treeview",background=[("selected","#413827")],foreground=[("selected",INK)])
     s.layout("TNotebook.Tab",[("Notebook.padding",{"sticky":"nswe","children":[("Notebook.label",{"sticky":"nswe"})]})])
     s.configure("TNotebook",background=BG,borderwidth=0,tabmargins=0,lightcolor=PANEL,darkcolor=PANEL,bordercolor=PANEL)
-    s.configure("TNotebook.Tab",background=BG,foreground=SOFT,padding=(8,10),
+    s.configure("TNotebook.Tab",background=BG,foreground=SOFT,padding=(8,12),
                 lightcolor=BG,darkcolor=BG,bordercolor=BG)
-    s.map("TNotebook.Tab",expand=[("selected",(0,0,0,0))],background=[("selected",PANEL),("active",SURFACE)],
+    s.map("TNotebook.Tab",padding=[("selected",(8,12))],expand=[("selected",(0,0,0,0))],background=[("selected",PANEL),("active",SURFACE)],
           foreground=[("selected",GOLD),("active",INK)])
 
 
 def button(parent,title,action,color=SURFACE,fg=INK,animate=True):
-    b=tk.Button(parent,text=title,command=action,bg=color,fg=fg,font="Inter 10 bold",
-                activebackground=PURPLE,activeforeground=BG,relief="flat",padx=14,pady=8,
-                bd=0,highlightthickness=0,cursor="hand2")
+    if color==GOLD: fg=BG
+    b=tk.Button(parent,text=title,command=action,bg=color,fg=fg,font="Inter 10",
+                activebackground=PURPLE if color==GOLD else "#48494d",activeforeground=fg,relief="flat",padx=12,pady=8,
+                bd=0,highlightthickness=1,highlightbackground=parent["bg"],highlightcolor=GOLD,cursor="hand2")
     b.pack(side="left",padx=(0,8))
     if not animate:return b
     def fade(target):
@@ -55,7 +56,7 @@ def button(parent,title,action,color=SURFACE,fg=INK,animate=True):
             b.configure(bg="#"+"".join(f"{round((a+(z-a)*i/6)/257):02x}" for a,z in zip(start,end)))
             b.timer=b.after(16,step,i+1) if i<6 else None
         step(1)
-    b.bind("<Enter>",lambda e:fade("#98d2ff" if color==GOLD else "#2496ed" if color==BLUE else "#465d77"))
+    b.bind("<Enter>",lambda e:fade("#ffda88" if color==GOLD else "#525358" if color==BLUE else "#414247"))
     b.bind("<Leave>",lambda e:fade(color))
     return b
 
@@ -63,22 +64,16 @@ def button(parent,title,action,color=SURFACE,fg=INK,animate=True):
 def brand(parent):
     c=tk.Canvas(parent,width=56,height=50,bg=BG,highlightthickness=0)
     c.pack(side="left")
-    c.configure(width=42,height=38)
+    c.configure(width=42,height=28)
     c.avatar=tk.PhotoImage(file=str(Path(__file__).with_name("bubble-small.png")))
-    c.avatar=c.avatar.subsample(2)
+    c.avatar=c.avatar.zoom(3).subsample(4)
     c.create_image(19,19,image=c.avatar,tags="bee")
     parent.winfo_toplevel().iconphoto(True,tk.PhotoImage(file=str(Path(__file__).with_name("bubble.png"))))
-    def tick(n=0):
-        if c.winfo_viewable():
-            c.move("bee",0,round(2*math.sin(n/6))-round(2*math.sin((n-1)/6)))
-            n+=1
-        c.after(65,tick,n)
-    tick()
-    tk.Label(parent,text="Nectar Macro",font="Inter 13 bold",bg=BG,fg=INK).pack(side="left")
+    tk.Label(parent,text="Nectar Macro",font="Inter 15 bold",bg=BG,fg=INK).pack(side="left")
 
 
 def underline(tabs):
-    stripe=tk.Frame(tabs,bg=GOLD,height=3)
+    stripe=tk.Frame(tabs,bg=GOLD,height=2)
     def slide(event=None):
         if getattr(tabs,"motion_id",None):
             tabs.after_cancel(tabs.motion_id)
@@ -92,7 +87,7 @@ def underline(tabs):
             if not xs:return
             x0=stripe.winfo_x()
             def frame(n):
-                stripe.place(x=round(xs[0]+(x0-xs[0])*(1-n/10)**3),y=0,width=xs[-1]-xs[0]+2)
+                stripe.place(x=round(xs[0]+(x0-xs[0])*(1-n/10)**3),y=40,width=xs[-1]-xs[0]+2)
                 stripe.lift()
                 tabs.motion_id=tabs.after(15,frame,n+1) if n<10 else None
             frame(1)

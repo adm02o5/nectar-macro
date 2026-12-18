@@ -14,9 +14,9 @@ from tasks.routes import gather, route
 ROOT = Path(__file__).resolve().parent
 
 
-def convert(io, cfg, frame, honey):
+def convert(io, cfg, frame, honey, report=print):
     if cfg.get("return_to_hive")==pine.BACK or cfg.get("return_to_hive") in navigation.BACK.values():
-        pine.home(io,cfg,frame,print)
+        pine.home(io,cfg,frame,report)
     else:
         route(io, cfg, cfg.get("return_to_hive") or cfg["reset"])
     for _ in range(15):
@@ -162,7 +162,7 @@ def run(io, cfg, honey, report=print, env=None):
                 report("Нет обратного пути • остановка на поле с сохранением пыльцы")
                 return
             report("Возврат и конвертация")
-            convert(io,local,frame,honey)
+            convert(io,local,frame,honey,report)
         elif reason!="Задача в очереди":
             raise RuntimeError("Нет пыльцы. Проверьте путь и шкалу")
         if reason!="Задача в очереди":

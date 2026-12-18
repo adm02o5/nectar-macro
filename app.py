@@ -151,6 +151,16 @@ class App(tk.Tk):
             self.percent.set(text.split()[1])
             self.bar["value"] = float(self.percent.get().rstrip("%"))
             return
+        if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
+                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл")):
+            try:
+                trace = ROOT / "route.log"
+                if trace.exists() and trace.stat().st_size > 256000:
+                    trace.replace(ROOT / "route.previous.log")
+                with trace.open("a", encoding="utf-8") as out:
+                    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, file=out)
+            except OSError:
+                pass  # Diagnostics must not interrupt the stop button.
         self.log.configure(state="normal")
         self.log.insert("end", time.strftime("%H:%M:%S   ") + text + "\n")
         if int(self.log.index("end").split(".")[0]) > 300:

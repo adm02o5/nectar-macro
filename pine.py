@@ -98,12 +98,33 @@ def near_fence(shot):
     return grey.mean()>.40 and (grey.mean(axis=1)>.72).sum()>12
 
 
+def stalled(before, after):
+    # Compare scenery on both sides, ignoring the player, bees near the
+    # centre, chat, counters and the item bar.
+    def sides(f):
+        roi = np.hstack((f[235:830,110:475], f[235:830,805:1170]))
+        return cv2.resize(roi,(80,64),interpolation=cv2.INTER_AREA)
+    diff = cv2.absdiff(sides(before),sides(after))
+    return (diff.max(axis=2) < 14).mean() > .78
+
+
 def home(io,cfg,frame,report):
     report("Пешком к ульям")
-    route(io,cfg,cfg.get("return_to_hive") or BACK)
+    path = cfg.get("return_to_hive") or BACK
+    # Preserve jump and glider timings. Scale only the long walks at
+    # the start and end of the original Pine return.
+    if path == BACK:
+        path = [step[:] for step in path]
+        for i in (0, 2, 14):
+            path[i][0] = path[i][0].lstrip("@")
+    route(io,cfg,path)
+    report("Ищу свой улей вдоль ряда")
     io.hold("S",.39)
     crossed=False
+    recovered = False
     for key,count in [("A",19),("D",20)]:
+        previous = None
+        blocked = 0
         for i in range(count):
             io.hold("",.33)
             shot=frame()
@@ -116,8 +137,25 @@ def home(io,cfg,frame,report):
                     and near_fence(shot)):
                 report("Вижу ограду возле красной базы • переход к ульям")
                 crossed=True
+                previous = None
+                blocked = 0
                 route(io,cfg,steps("A/.36 W+SPACE/.15 W/1.45 W+SPACE/.15 W/1.7 W+SPACE/.15 W/2.65 S/.50"))
                 continue
+            if previous is not None and stalled(previous, shot):
+                blocked += 1
+            else:
+                blocked = 0
+            if blocked >= 2:
+                if recovered:
+                    raise RuntimeError("Нет движения после обхода. Остановка без Reset")
+                report("Нет движения у ульев • отхожу от стены")
+                recovered = True
+                previous = None
+                blocked = 0
+                io.hold("W", .32)
+                io.hold(key + " SPACE", .15)
+                continue
+            previous = shot
             io.hold(key,.36)
     raise RuntimeError("Не вижу свой улей. Конвертация отменена")
 

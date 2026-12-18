@@ -47,7 +47,7 @@ def claim(io, cfg, capture, report):
             return
         break
     else:
-        raise RuntimeError("Bee Swarm не загрузился. Проверьте вход в Sober")
+        raise RuntimeError("Bee Swarm не загрузился. Проверьте вход в Roblox Player")
     io.hold("", 3)
     def shot():
         io.wait()
@@ -55,8 +55,7 @@ def claim(io, cfg, capture, report):
     shot()
     for _ in range(12):
         io.wait()
-        for mask in (16,0):
-            io.sock.sendall(struct.pack(">BBHH",5,mask,io.x,io.y))
+        io.pointer(640,520,16)
         io.hold("",.07)
     for _ in range(16):
         io.hold("",.5)

@@ -13,13 +13,7 @@ from theme import PANEL,INK,SOFT,GOLD,MINT,PURPLE
 
 BG="#181a1d"
 def sample(session, size):
-    env = session.env.copy()
-    display = env.get("WAYLAND_DISPLAY")
-    if (not display or display == os.environ.get("WAYLAND_DISPLAY", "wayland-0")
-            or not session.address.is_socket()):
-        raise RuntimeError("Нет подключения к игровому дисплею")
-    env.pop("WAYLAND_SOCKET", None)
-    frame = vision.capture("", env)
+    frame = session.capture()
     height, width = frame.shape[:2]
     scale = min(size[0] / width, size[1] / height, 1)
     target = max(1, round(width * scale)), max(1, round(height * scale))
@@ -83,7 +77,7 @@ class Live:
         self.next_at=0
         if not self.visible:
             self.message(self.small,"Игра скрыта")
-            self.note.set("Фоновый режим")
+            self.note.set("Windows")
 
     def expand(self):
         if not self.visible:
@@ -153,10 +147,10 @@ class Live:
         if canvas.winfo_viewable() and not self.inflight and now>=self.next_at:
             if not session or not session.ready:
                 self.note.set("Ожидание игры")
-                self.message(canvas,"Нажмите «Старт»\nИгра запустится в фоне")
+                self.message(canvas,"Нажмите «Старт»\nИгра должна быть активна")
                 self.next_at=now+.45
             elif not self.visible:
-                self.note.set("Фоновый режим")
+                self.note.set("Windows")
                 self.message(canvas,"Игра скрыта")
                 self.next_at=now+.5
             else:

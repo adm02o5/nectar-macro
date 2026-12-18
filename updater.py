@@ -1,49 +1,74 @@
-"""Install fast-forward updates before importing the application."""
-from pathlib import Path
-import fcntl
+"""Windows launcher. Use only assets published for this repository on GitHub."""
+import hashlib
+import json
 import os
+from pathlib import Path
+import re
 import subprocess
 import sys
+import tempfile
+import urllib.request
 
-ROOT = Path(__file__).resolve().parent
-URL = "https://github.com/adm02o5/nectar-macro.git"
-
-
-def git(*args):
-    return subprocess.check_output(
-        ["git", *args], cwd=ROOT, timeout=12, text=True,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-        stderr=subprocess.DEVNULL).strip()
+VERSION = "1.0.0"
+DATA = Path(os.environ["LOCALAPPDATA"]) / "NectarMacro"
+DATA.mkdir(exist_ok=True)
+API = "https://api.github.com/repos/adm02o5/nectar-macro/releases/latest"
 
 
-def update():
-    if not (ROOT / ".git").is_dir() or (ROOT / ".no-update").exists():
-        return "Автообновление отключено"
-    try:
-        if git("branch", "--show-current") != "main" or git("status", "--porcelain", "-uno"):
-            return "Обновление пропущено • другая ветка или локальные изменения"
-        old = git("rev-parse", "HEAD")
-        git("fetch", "--no-tags", "--no-recurse-submodules", URL, "refs/heads/main")
-        new = git("rev-parse", "FETCH_HEAD")
-        if new == old:
-            return f"Версия {old[:7]} • актуальна"
-        git("merge-base", "--is-ancestor", old, new)
-        git("merge", "--ff-only", "--no-overwrite-ignore", new)
-        return f"Обновлено до {new[:7]}"
-    except (OSError, subprocess.SubprocessError):
-        return "Обновление недоступно • запускаю локальную версию"
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def number(tag):
+    if not re.fullmatch(r"v?\d+\.\d+\.\d+", tag):
+        raise ValueError(tag)
+    return tuple(map(int, tag.lstrip("v").split(".")))
 
 
 def launch():
-    # Keep a shared lock while this copy runs. Never update during a second launch.
-    with (ROOT / ".update.lock").open("a") as lock:
+    if not getattr(sys, "frozen", False) or (DATA / ".no-update").exists():
+        return "Обновление отключено"
+    cache = DATA / "updates"
+    cache.mkdir(exist_ok=True)
+    status = "Нет связи с GitHub • локальная версия"
+    try:
+        with urllib.request.urlopen(API, timeout=4) as response:
+            release = json.load(response)
+        tag = release["tag_name"]
+        status = "Установлена актуальная версия"
+        if number(tag) > number(VERSION):
+            asset = next(a for a in release["assets"] if a["name"] == "NectarMacro.exe")
+            sha = asset["digest"].removeprefix("sha256:")
+            if not re.fullmatch("[a-f0-9]{64}", sha):
+                raise ValueError("Invalid SHA256")
+            dest = cache / (tag + ".exe")
+            if not dest.exists() or digest(dest) != sha:
+                url = f"https://github.com/adm02o5/nectar-macro/releases/download/{tag}/NectarMacro.exe"
+                with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                    part = Path(tmp) / "download"
+                    with urllib.request.urlopen(url, timeout=20) as src, part.open("wb") as out:
+                        while block := src.read(1048576):
+                            out.write(block)
+                            if out.tell() > 250_000_000:
+                                raise ValueError("Oversized download")
+                    if digest(part) != sha:
+                        raise ValueError("Checksum mismatch")
+                    part.replace(dest)
+            marker = cache / (tag + ".sha256")
+            marker.write_text(sha)
+    except Exception:
+        status = "Обновление недоступно • локальная версия"
+    for marker in sorted(cache.glob("v*.*.*.sha256"), reverse=True,
+                         key=lambda p: tuple(int(n) for n in re.findall(r"\d+",p.stem))):
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            fcntl.flock(lock, fcntl.LOCK_SH)
-            status = "Обновление пропущено • открыто другое окно"
-        else:
-            status = update()
-            fcntl.flock(lock, fcntl.LOCK_SH)
-        os.set_inheritable(lock.fileno(), True)
-        os.execv(sys.executable, [sys.executable, str(ROOT / "app.py"), "--updated", status])
+            if number(marker.stem) <= number(VERSION):
+                continue
+            exe = marker.with_suffix(".exe")
+            if digest(exe) == marker.read_text():
+                subprocess.Popen([str(exe), "--cached"], cwd=DATA,
+                                 env={**os.environ,"PYINSTALLER_RESET_ENVIRONMENT":"1"})
+                sys.exit(0)
+        except (OSError,ValueError):
+            continue
+    return status

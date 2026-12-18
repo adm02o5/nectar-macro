@@ -1,3 +1,4 @@
+from updater import DATA
 """Read the English quest log only inside the private Sober display."""
 import os
 import re
@@ -13,12 +14,11 @@ ROOT=Path(__file__).resolve().parent
 
 
 def ocr(img,psm=6):
-    cmd=["tesseract","stdin","stdout","-l","eng","--psm",str(psm)]
-    data=ROOT/"usr/share/tessdata"
-    if (data/"eng.traineddata").exists():
-        cmd.extend(["--tessdata-dir",str(data)])
-    return subprocess.run(cmd,input=cv2.imencode(".png",img)[1].tobytes(),
-        capture_output=True,timeout=8,check=True,env={**os.environ,"OMP_THREAD_LIMIT":"1"}).stdout.decode().strip()
+    from tesserocr import PyTessBaseAPI
+    from PIL import Image
+    with PyTessBaseAPI(path=str(ROOT/"tessdata"),lang="eng",psm=psm) as api:
+        api.SetImage(Image.fromarray(img))
+        return api.GetUTF8Text().strip()
 
 
 def opened(f):
@@ -51,15 +51,7 @@ def targets(text):
 
 
 def pointer(io,x,y,mask):
-    io.wait()
-    with io.lock:
-        if io.done or not io.active.is_set():
-            raise RuntimeError("Ввод приостановлен")
-        io.sock.sendall(struct.pack(">BBHH",5,0,x,y))
-        try:
-            io.sock.sendall(struct.pack(">BBHH",5,mask,x,y))
-        finally:
-            io.sock.sendall(struct.pack(">BBHH",5,0,x,y))
+    io.pointer(x,y,mask)
     io.hold("",.09)
 
 
@@ -93,7 +85,7 @@ def journal(io,frame):
     if not pages:
         raise ValueError("Задания не распознаны")
     text="\n\n".join(pages)
-    (ROOT/"journal.txt").write_text(text)
+    (DATA/"journal.txt").write_text(text)
     return text
 
 DIALOG=dict(np.load(ROOT/"dialog.npz"))
@@ -174,7 +166,7 @@ def visit(io,cfg,frame,report):
             raise RuntimeError("Стартовая позиция не подтверждена")
         route(io,cfg,path)
         io.hold("",.45)
-    before=(ROOT/"journal.txt").read_text() if (ROOT/"journal.txt").exists() else ""
+    before=(DATA/"journal.txt").read_text(encoding="utf-8") if (DATA/"journal.txt").exists() else ""
     talk(io,frame,name,report)
     if "talk to "+name.lower() in before.lower():
         io.hold("",1)

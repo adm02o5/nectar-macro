@@ -1,8 +1,11 @@
 """Графическая панель. Все операции Tk выполняются в главном потоке."""
 import sys
-if __name__ == "__main__" and sys.argv[1:2] != ["--updated"]:
-    from updater import launch
-    launch()
+from updater import DATA, VERSION, launch
+import ctypes
+ctypes.windll.user32.SetProcessDPIAware()
+status = "Локальная версия"
+if __name__ == "__main__" and len(sys.argv)==1:
+    status = launch()
 
 import json
 import queue
@@ -25,7 +28,7 @@ import startup
 from tasks.routes import PATTERNS
 
 ROOT = main.ROOT
-CONFIG = ROOT / "config.json"
+CONFIG = DATA / "config.json"
 from gather_panel import Gather
 from guide import Guide
 from onboarding import Tour
@@ -38,7 +41,7 @@ class App(tk.Tk):
         self.title("Nectar Macro • Roblox")
         self.configure(bg=BG)
         self.minsize(950, 745)
-        self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text())
+        self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text(encoding="utf-8"))
         self.session = None
         self.io = None
         self.running_quests = False
@@ -83,7 +86,8 @@ class App(tk.Tk):
         tabs.select(self.gather.page)
         underline(tabs)
         form.columnconfigure(1, weight=1)
-        devices = sorted(map(str, Path("/dev/input/by-id").glob("*event-kbd")))
+        devices = ["Windows"]
+        self.cfg["keyboard"] = "Windows"
         for i, (key, label) in enumerate([
             ("keyboard", "Клавиатура"), 
             ("bar", "Шкала · x, y, ширина, высота")]):
@@ -92,7 +96,7 @@ class App(tk.Tk):
             var = self.fields[key] = tk.StringVar(value=", ".join(map(str, value)) if key == "bar" else value)
             if key in ("keyboard", "pattern"):
                 widget = ttk.Combobox(form, textvariable=var, values=devices if key == "keyboard" else list(PATTERNS),
-                                      state="readonly" if key == "pattern" else "normal")
+                                      state="readonly")
             else:
                 widget = tk.Entry(form, textvariable=var, bg=BG, fg=INK, insertbackground=GOLD, relief="flat")
             widget.grid(row=i, column=1, sticky="ew", pady=3, ipady=3)
@@ -128,20 +132,19 @@ class App(tk.Tk):
             speed_file = self.session.address.with_name("walk-speed")
             if speed_file.is_file():
                 try:
-                    value=float(speed_file.read_text())
+                    value=float(speed_file.read_text(encoding="utf-8"))
                     if 14<=value<=60:
                         self.session_speed=value
                 except (ValueError,OSError):
                     pass
             marker = self.session.address.with_name("claimed-slot")
-            if marker.is_file() and marker.read_text().strip() in list("123456"):
-                self.claimed = int(marker.read_text())
+            if marker.is_file() and marker.read_text(encoding="utf-8").strip() in list("123456"):
+                self.claimed = int(marker.read_text(encoding="utf-8"))
                 self.slot_label.set(f"  Сейчас №{self.claimed}")
             self.write("Подключено к текущей игре. Оставьте первое окно приложения открытым.")
         else:
-            self.write("Игра запустится в фоне после нажатия «Старт».")
-        if len(sys.argv) == 3 and sys.argv[1] == "--updated":
-            self.write(sys.argv[2])
+            self.write("После «Старт» оставьте Roblox активным. После смены окна вернитесь в игру и нажмите F1.")
+        self.write(f"Windows {VERSION} • {status}")
         self.tour=Tour(self,tabs)
         self.protocol("WM_DELETE_WINDOW", self.exit_app)
         self.after(80, self.poll)
@@ -176,7 +179,7 @@ class App(tk.Tk):
             cfg["output"] = ""
             cfg["calibrated"] = self.ready.get()
             temp = CONFIG.with_suffix(".tmp")
-            temp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+            temp.write_text(json.dumps(cfg, indent=2, ensure_ascii=True))
             temp.replace(CONFIG)
             self.editor.save(plan)
             self.cfg = cfg
@@ -189,7 +192,7 @@ class App(tk.Tk):
         path = filedialog.askopenfilename(filetypes=[("PNG", "*.png")])
         if path:
             img = cv2.imread(path)
-            if img is None or img.std(axis=(0, 1)).max() < 5 or not cv2.imwrite(str(ROOT / "make_honey.png"), img):
+            if img is None or img.std(axis=(0, 1)).max() < 5 or not cv2.imwrite(str(DATA / "make_honey.png"), img):
                 return messagebox.showerror("Шаблон", "Выберите контрастное изображение подсказки")
             self.write("Шаблон Make Honey сохранён.")
 
@@ -241,24 +244,24 @@ class App(tk.Tk):
                 if self.cancel.wait(4):
                     return
                 shot = vision.capture("", self.session.env)
-                if not cv2.imwrite(str(ROOT / "screen.png"), shot):
+                if not cv2.imwrite(str(DATA / "screen.png"), shot):
                     raise OSError("Ошибка записи screen.png")
                 self.events.put(f"Рюкзак {vision.fill(shot, cfg):.1%}")
                 self.events.put("Измерение завершено.")
                 return
-            template = ROOT / "make_honey.png"
+            template = DATA / "make_honey.png"
             honey = cv2.imread(str(template if template.exists() else ROOT / "honey.default.png"))
             if not inspect and (honey is None or honey.std(axis=(0, 1)).max() < 5):
                 raise ValueError("Выберите шаблон Make Honey")
 
-            fresh = self.session is None
+            fresh = self.session is None or not self.session.ready
             if fresh:
                 if self.cancel.is_set():
                     return
-                self.events.put("Запускаю Bee Swarm в фоне…")
+                self.events.put("Запускаю Bee Swarm…")
                 self.session = Session()
                 try:
-                    self.session.start()
+                    self.session.start(self.cancel)
                     self.join_pending = True
                 except Exception:
                     self.session.close()
@@ -318,8 +321,6 @@ class App(tk.Tk):
             io.stop()
 
     def exit_app(self):
-        if self.session and not getattr(self.session, "attached", False) and not messagebox.askyesno("Выход", "Закрыть отдельный дисплей и Sober вместе с приложением?"):
-            return
         self.closing = True
         self.stop()
 
@@ -352,4 +353,21 @@ class App(tk.Tk):
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    if "--self-test" in sys.argv:
+        import traceback
+        try:
+            a = App()
+            a.update()
+            a.tour.begin()
+            a.update()
+            a.save()
+            assert CONFIG.exists()
+            import numpy as np
+            quests.ocr(np.full((80,200),255,np.uint8))
+            a.destroy()
+            Path("smoke.ok").touch()
+        except BaseException:
+            Path("smoke.txt").write_text(traceback.format_exc(),encoding="utf-8")
+            sys.exit(1)
+    else:
+        App().mainloop()

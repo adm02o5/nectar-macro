@@ -4,14 +4,7 @@ import numpy as np
 
 
 def capture(output, env=None):
-    cmd = ["grim", "-t", "ppm"]
-    if output:
-        cmd += ["-o", output]
-    data = subprocess.check_output(cmd + ["-"], timeout=3, env=env)
-    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    if frame is None:
-        raise ValueError("Нет кадра grim")
-    return frame
+    return env.capture()
 
 
 def crop(frame, rect):

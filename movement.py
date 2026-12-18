@@ -3,7 +3,8 @@ from contextlib import closing
 import select
 import threading
 import time
-from evdev import ecodes as k
+from types import SimpleNamespace
+k = SimpleNamespace(EV_KEY=1, BTN_LEFT=256, KEY_SPACE=32, KEY_ESC=27, KEY_ENTER=13, **{"KEY_"+n:ord(n) for n in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
 
 
 class Controls:
@@ -30,38 +31,10 @@ class Controls:
         self.stop()
         self.worker.join(1)
 
-    def listen(self):
-        try:
-            while not self.done:
-                if not select.select([self.keyboard], [], [], .1)[0]:
-                    continue
-                for event in self.keyboard.read():
-                    if event.type != k.EV_KEY or event.value != 1:
-                        continue
-                    with self.lock:
-                        if event.code == k.KEY_F3:
-                            return
-                        if event.code == k.KEY_F2:
-                            self.active.clear()
-                            self.release()
-                            print("Пауза. F1 — продолжить")
-                        elif event.code == k.KEY_F1:
-                            self.active.set()
-        finally:  # Потеря клавиатуры также останавливает ввод.
-            self.stop()
-
     def wait(self):
         self.active.wait()
         if self.done:
             raise SystemExit
-
-    def move(self, dx, dy):
-        self.wait()
-        with self.lock:
-            if self.active.is_set() and not self.done:
-                self.mouse.write(k.EV_REL, k.REL_X, dx)
-                self.mouse.write(k.EV_REL, k.REL_Y, dy)
-                self.mouse.syn()
 
     def hold(self, names, seconds, click=False):
         wanted = {(self.keys, getattr(k, "KEY_" + n)) for n in names.split()}

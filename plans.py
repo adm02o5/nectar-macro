@@ -1,3 +1,4 @@
+from updater import DATA
 """Настройки отдельных полей и задач. Интервалы в минутах."""
 import json
 import time
@@ -9,7 +10,7 @@ import navigation
 from tasks.routes import PATTERNS
 
 ROOT = Path(__file__).resolve().parent
-CLOCK = ROOT / "cooldowns.json"
+CLOCK = DATA / "cooldowns.json"
 FIELD = "Поля"
 GROUPS = {
     FIELD: "Pine Tree Forest|Pepper Patch|Sunflower Field|Dandelion Field|Mushroom Field|Blue Flower Field|Clover Field|Spider Field|Bamboo Field|Strawberry Field|Pineapple Patch|Stump Field|Cactus Field|Pumpkin Patch|Rose Field|Mountain Top Field|Coconut Field",
@@ -92,7 +93,7 @@ class Schedule:
     def __init__(self, plan, clock=CLOCK):
         self.plan, self.clock = plan, clock
         self.names=active(plan,False)
-        self.last=json.loads(clock.read_text()) if clock.exists() else {}
+        self.last=json.loads(clock.read_text(encoding="utf-8")) if clock.exists() else {}
         self.start=time.time()
         self.pending=set()
         self.images={n:template(plan[n]["image"]) for n in self.names if plan[n]["image"]}

@@ -1,3 +1,4 @@
+from updater import DATA
 import copy
 import json
 import tkinter as tk
@@ -5,7 +6,7 @@ from tkinter import ttk, filedialog, messagebox
 from plans import ROOT, FIELD, GROUPS, PATTERNS, defaults, active, validate
 
 from theme import INK,SOFT,PANEL,BG,GOLD
-FILE=ROOT/"plans.json"
+FILE=DATA/"plans.json"
 
 
 def label(parent,text,color=SOFT):
@@ -21,7 +22,7 @@ class Editor:
     def __init__(self,parent,cfg):
         self.data=defaults(cfg)
         if FILE.exists():
-            for n,t in json.loads(FILE.read_text()).items():
+            for n,t in json.loads(FILE.read_text(encoding="utf-8")).items():
                 if n in self.data:
                     if not t.get("route") and not t.get("enabled") and self.data[n]["route"]:
                         t={k:v for k,v in t.items() if k not in ("route","back")}
@@ -162,7 +163,7 @@ class Editor:
 
     def save(self,plan):
         tmp=FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(plan,ensure_ascii=False,indent=2))
+        tmp.write_text(json.dumps(plan,ensure_ascii=True,indent=2))
         tmp.replace(FILE)
         self.data=plan
 

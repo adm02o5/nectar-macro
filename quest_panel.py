@@ -1,3 +1,4 @@
+from updater import DATA
 import tkinter as tk
 from tkinter import ttk
 from theme import BLUE, button
@@ -54,8 +55,8 @@ class Panel:
         self.reload()
 
     def reload(self):
-        p=quests.ROOT/"journal.txt"
-        text=p.read_text() if p.exists() else ""
+        p=DATA/"journal.txt"
+        text=p.read_text(encoding="utf-8") if p.exists() else ""
         self.summary.configure(text=" • ".join(quests.targets(text)) or "Нет распознанных целей")
         self.text.configure(state="normal")
         self.text.delete("1.0","end")

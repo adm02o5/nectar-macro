@@ -14,9 +14,9 @@ from tasks.routes import gather, route
 ROOT = Path(__file__).resolve().parent
 
 
-def convert(io, cfg, frame, honey):
+def convert(io, cfg, frame, honey, report=print):
     if cfg.get("return_to_hive")==pine.BACK or cfg.get("return_to_hive") in navigation.BACK.values():
-        pine.home(io,cfg,frame,print)
+        pine.home(io,cfg,frame,report)
     else:
         route(io, cfg, cfg.get("return_to_hive") or cfg["reset"])
     for _ in range(15):
@@ -56,12 +56,22 @@ def convert(io, cfg, frame, honey):
 def run(io, cfg, honey, report=print, env=None):
     def frame():
         io.wait()
-        return vision.check_game(vision.capture(cfg["output"], env))
+        for attempt in range(5):
+            try:
+                return vision.check_game(vision.capture(cfg["output"], env))
+            except RuntimeError:
+                if attempt==4:
+                    raise
+                io.hold("",.2)
 
     def read():
-        f,value = vision.read_fill(frame,cfg,io,report)
+        f,value = vision.read_or_pause(frame,cfg,io,report)
         if value==0 and not pine.empty(f):
-            value=.001
+            numeric=vision.numeric_fill(f,cfg)
+            if numeric is None:
+                report("Шкала и счётчик расходятся • жду следующего замера")
+                return .001
+            value=numeric
         report(f"Рюкзак {value:.1%}")
         return value
 
@@ -150,7 +160,7 @@ def run(io, cfg, honey, report=print, env=None):
                     raise RuntimeError("Персонаж снова у улья. Сбор остановлен")
                 if cfg.get("steer"):
                     navigation.correct(io,frame,name,report)
-            if cfg.get("tokens") and steps%2:
+            if cfg.get("tokens") and (steps-1)%cfg.get("token_interval",2)==0:
                 tokens.chase(io,frame,report)
 
         if item["sprinkler"]:
@@ -162,15 +172,9 @@ def run(io, cfg, honey, report=print, env=None):
                 report("Нет обратного пути • остановка на поле с сохранением пыльцы")
                 return
             report("Возврат и конвертация")
-            convert(io,local,frame,honey)
+            convert(io,local,frame,honey,report)
         elif reason!="Задача в очереди":
             raise RuntimeError("Нет пыльцы. Проверьте путь и шкалу")
         if reason!="Задача в очереди":
             index+=1
-            if cfg.get("quest_mode") and cfg.get("once"):
-                text,_=quests.scan(io,frame,report)
-                if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
-                    quests.visit(io,cfg,frame,report)
-            if cfg.get("once"):
-                report("Цикл завершён • остановлено")
-                return
+            report(f"Цикл {index} завершён • продолжаю сбор")

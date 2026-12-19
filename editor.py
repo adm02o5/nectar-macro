@@ -18,6 +18,9 @@ def check(parent,text,var):
                           activebackground=PANEL,activeforeground=GOLD,anchor="w")
 
 
+SHARED = ("pattern","step","percent","minutes","rounds","mirror","width","sprinkler","repeat")
+
+
 class Editor:
     def __init__(self,parent,cfg):
         self.data=defaults(cfg)
@@ -27,6 +30,12 @@ class Editor:
                     if not t.get("route") and not t.get("enabled") and self.data[n]["route"]:
                         t={k:v for k,v in t.items() if k not in ("route","back")}
                     self.data[n].update(t)
+        # Seed the common settings from the first queued field on migration.
+        source = (active(self.data, True) or GROUPS[FIELD])[0]
+        shared = {}
+        for k in SHARED:
+            value = self.data[source][k]
+            shared[k] = tk.BooleanVar(value=value) if isinstance(value,bool) else tk.StringVar(value=str(value))
         self.vars={}
         self.pages={}
         self.icons={}
@@ -59,6 +68,8 @@ class Editor:
                 self.vars[name]={k:(tk.BooleanVar(value=v) if type(v)==bool else
                                     tk.StringVar(value=str(v))) for k,v in self.data[name].items()
                                     if k not in ("route","back")}
+                if group == FIELD:
+                    self.vars[name].update(shared)
                 listing.insert("","end",iid=name,image=self.thumbs[name])
                 self.vars[name]["enabled"].trace_add("write",lambda *a,g=group,n=name:self.refresh(g,n))
                 self.refresh(group,name)
@@ -107,13 +118,13 @@ class Editor:
         entry(2,"step","Шаг, с")
         if g==FIELD:
             entry(3,"percent","Рюкзак, %")
-            entry(4,"minutes","Лимит, мин")
-            entry(5,"rounds","Кругов")
+            entry(4,"minutes","Минуты")
+            entry(5,"rounds","Круги")
             entry(6,"repeat","Визитов подряд")
             entry(7,"width","Ширина ×")
             entry(8,"sprinkler","Спринклер¹",list(range(8)))
             check(grid,"Зеркально",v["mirror"]).grid(row=4,column=2,columnspan=2,sticky="w")
-            label(pane,"¹ Слот 1–7, 0 выключает. Без пути назад остановка на поле.").pack(fill="x")
+            label(pane,"Настройки сбора общие для всех полей. Порядок и включение задаются отдельно.").pack(fill="x")
         else:
             entry(3,"duration","Сбор на месте, с")
             entry(4,"interval","Интервал, мин")
@@ -142,7 +153,7 @@ class Editor:
     def snapshot(self):
         plan=copy.deepcopy(self.data)
         limits={"order":(1,999),"step":(.05,5),"percent":(1,100),"minutes":(.1,1440),
-                "rounds":(1,10000),"repeat":(1,100),"width":(.1,5),"sprinkler":(0,7),
+                "rounds":(0,10000),"repeat":(1,100),"width":(.1,5),"sprinkler":(0,7),
                 "duration":(0,3600),"interval":(1,10080),"delay":(0,10080)}
         for n,t in plan.items():
             # Routes stay in the original plan, outside editable Tk variables.
@@ -152,8 +163,8 @@ class Editor:
                     if k in limits:
                         x=(float if k in ("step","width","minutes") else int)(raw.replace(",","."))
                         lo,hi=limits[k]
-                        if not lo<=x<=hi:
-                            raise ValueError(f"{lo} … {hi}")
+                        if not lo<=x<=hi and not (k=="minutes" and x==0):
+                            raise ValueError(("0 или " if k=="minutes" else "") + f"{lo} … {hi}")
                         t[k]=x
                     else:
                         t[k]=raw

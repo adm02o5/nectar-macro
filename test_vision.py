@@ -72,3 +72,47 @@ class ReturnTests(unittest.TestCase):
             shot[190:530,x:x+66]=145
         shot[300:355,120:1160]=145
         self.assertTrue(pine.near_fence(shot))
+
+class BarRecovery(unittest.TestCase):
+    def setUp(self):
+        self.cfg=json.loads((plans.ROOT/"config.default.json").read_text())
+        self.bad=np.zeros((1040,1280,3),np.uint8)
+        self.good=self.bad.copy()
+        self.good[49:53,700:919]=100
+        self.good[49:53,700:810]=(0,220,220)
+
+    def test_lower_strip_and_delayed_recovery(self):
+        io=Mock()
+        _,v=vision.read_or_pause(Mock(side_effect=[self.bad]*8+[self.good]),self.cfg,io,Mock())
+        self.assertAlmostEqual(v,110/219)
+        io.pause.assert_not_called()
+        self.assertTrue(all(c.args[0]=="" for c in io.hold.call_args_list))
+
+    def test_pause_resume(self):
+        io=Mock()
+        _,v=vision.read_or_pause(Mock(side_effect=[self.bad]*34+[self.good]),self.cfg,io,Mock())
+        io.pause.assert_called_once()
+        io.wait.assert_called_once()
+        self.assertAlmostEqual(v,110/219)
+
+    @patch("quests.ocr",return_value="2,452,509/2,476,888 (+5,565/sec)")
+    def test_numeric(self,ocr):
+        self.bad[35:42,710:750]=255
+        _,value=vision.read_fill(lambda:self.bad,self.cfg,Mock(),Mock())
+        self.assertAlmostEqual(value,2452509/2476888)
+        for text in ("93/0","123/100","2,452,50%/2,476,888","63%"):
+            ocr.return_value=text
+            self.assertIsNone(vision.numeric_fill(self.bad,self.cfg))
+
+    def test_dim_amber(self):
+        image=self.bad.copy()
+        image[25:54,700:919]=(110,110,110)
+        image[25:54,700:858]=(75,102,148)
+        self.assertAlmostEqual(vision.fill(image,self.cfg),158/219)
+
+    def test_dim_olive_live_sample(self):
+        image=self.bad.copy()
+        image[25:54,700:919]=(110,110,110)
+        olive=cv2.cvtColor(np.uint8([[[38,106,154]]]),cv2.COLOR_HSV2BGR)[0,0]
+        image[25:54,700:845]=olive
+        self.assertAlmostEqual(vision.fill(image,self.cfg),145/219)

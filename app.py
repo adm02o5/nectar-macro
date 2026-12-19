@@ -18,6 +18,7 @@ from pathlib import Path
 
 import cv2
 import main
+import performance
 from live import Live
 import quest_panel, quests
 from editor import Editor
@@ -40,7 +41,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("Nectar Macro • Roblox")
         self.configure(bg=BG)
-        self.minsize(950, 745)
+        self.minsize(960, 744)
         self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text(encoding="utf-8"))
         self.session = None
         self.io = None
@@ -53,10 +54,10 @@ class App(tk.Tk):
         self.percent = tk.StringVar(value="—")
         self.ready = tk.BooleanVar(value=self.cfg["calibrated"])
         style(self)
-        self.geometry("1000x760")
+        self.geometry("1104x804")
         def row(color=PANEL):
             box = tk.Frame(self, bg=color, padx=8, pady=4)
-            box.pack(fill="x", padx=9, pady=2)
+            box.pack(fill="x", padx=16, pady=4)
             return box
 
         top = row(BG)
@@ -70,19 +71,18 @@ class App(tk.Tk):
         self.slot_label = tk.StringVar()
         choice = self.cfg.get("hive", 2)
         self.fields["hive"]=tk.StringVar(value="Авто" if choice=="auto" else str(choice))
-        self.once=tk.BooleanVar(value=True)
         tabs=ttk.Notebook(self,height=416)
-        tabs.pack(fill="both",expand=True,padx=8,pady=2)
+        tabs.pack(fill="both",expand=True,padx=16,pady=4)
         self.editor=Editor(tabs,self.cfg)
-        form=tk.Frame(tabs,bg=PANEL,padx=18,pady=15)
+        form=tk.Frame(tabs,bg=PANEL,padx=16,pady=16)
         tabs.add(form,text="Система")
         self.quests=quest_panel.Panel(self,tabs)
         self.live = Live(self,tabs)
         self.gather=Gather(self,tabs)
-        for i,title in enumerate(["✿  Сбор","▣  Статус","Поля","Квесты и ИИ","События","Мобы","Диспенсеры","Бустеры","Кашпо","⚙  Система"]):
+        for i,title in enumerate(["Сбор","Статус","Поля","Квесты и ИИ","События","Мобы","Диспенсеры","Бустеры","Кашпо","Система"]):
             tabs.tab(i,text=title)
         self.guide=Guide(self,tabs)
-        button(top,"Гайд для новичков",lambda:tabs.select(self.guide.page),BLUE).pack_configure(side="right")
+        button(top,"Обучение",lambda:tabs.select(self.guide.page)).pack_configure(side="right")
         tabs.select(self.gather.page)
         underline(tabs)
         form.columnconfigure(1, weight=1)
@@ -100,6 +100,17 @@ class App(tk.Tk):
             else:
                 widget = tk.Entry(form, textvariable=var, bg=BG, fg=INK, insertbackground=GOLD, relief="flat")
             widget.grid(row=i, column=1, sticky="ew", pady=3, ipady=3)
+        saved=self.cfg.get("performance","Auto")
+        self.profile=tk.StringVar(value=saved if saved in performance.MODES else "Auto")
+        self.auto_profile="Lite"
+        self.preview_delay=.8
+        self.machine=tk.StringVar(value="Проверяю скорость обработки кадров…")
+        tk.Label(form,text="Nectar AI",bg=PANEL,fg=INK).grid(row=2,column=0,sticky="w")
+        ttk.Combobox(form,textvariable=self.profile,values=performance.MODES,state="readonly",
+                     width=18).grid(row=2,column=1,sticky="w",pady=8)
+        tk.Label(form,textvariable=self.machine,bg=PANEL,fg=SOFT,justify="left",
+                 wraplength=800).grid(row=3,column=0,columnspan=2,sticky="w",pady=4)
+        threading.Thread(target=self.measure,daemon=True).start()
         tk.Checkbutton(form, text="Маршрут и распознавание проверены", variable=self.ready,
                        bg=PANEL, fg=INK, selectcolor=BG, activebackground=PANEL,
                        activeforeground=GOLD).grid(row=6, column=1, sticky="w")
@@ -108,9 +119,9 @@ class App(tk.Tk):
         self.background = tk.BooleanVar(value=self.cfg.get("background",False))
         tk.Checkbutton(form,text="Фоновый режим Windows 11 • экспериментальный",
                        variable=self.background,bg=PANEL,fg=INK,selectcolor=BG,
-                       activebackground=PANEL,activeforeground=GOLD).grid(row=3,column=0,columnspan=2,sticky="w")
+                       activebackground=PANEL,activeforeground=GOLD).grid(row=4,column=0,columnspan=2,sticky="w")
         tk.Label(form,text="После открытия Roblox перейдите в браузер. Не сворачивайте игру. Изменения действуют со следующего старта.",
-                 bg=PANEL,fg=SOFT).grid(row=4,column=0,columnspan=2,sticky="w")
+                 bg=PANEL,fg=SOFT).grid(row=5,column=0,columnspan=2,sticky="w")
         tools=tk.Frame(form,bg=PANEL)
         tools.grid(row=8,column=0,columnspan=2,sticky="w",pady=8)
         self.inspect = button(tools, "Проверить шкалу", lambda: self.start(True))
@@ -121,18 +132,20 @@ class App(tk.Tk):
         tk.Label(meter,text="Рюкзак",bg=PANEL,fg=SOFT).pack(side="left")
         tk.Label(meter,textvariable=self.percent,bg=PANEL,fg=INK,width=8).pack(side="right")
         self.bar=ttk.Progressbar(meter,maximum=100)
-        self.bar.pack(fill="x",padx=10,pady=5)
+        self.bar.pack(fill="x",padx=12,pady=5)
         actions=row(BG)
-        self.start_btn=button(actions,"▶   Старт",lambda:self.start(False),BLUE)
-        self.quest_btn=button(actions,"Выполнять квесты",self.start_quests,BLUE)
-        button(actions,"Ⅱ   Пауза    F2",self.pause,BLUE)
-        button(actions,"■   Стоп    F3",self.stop,BLUE)
-        tk.Label(actions,text="F1   Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
+        self.start_btn=button(actions,"   Старт   ",lambda:self.start(False),GOLD)
+        self.quest_btn=button(actions,"Выполнять квесты",self.start_quests)
+        button(actions,"Пауза   F2",self.pause)
+        button(actions,"Стоп   F3",self.stop)
+        tk.Label(actions,text="F1  Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
         self.view_btn=button(actions,"Просмотр игры",lambda:tabs.select(self.live.page))
+        for control in actions.winfo_children():
+            if isinstance(control, tk.Button): control.configure(padx=8)
         self.view_btn.pack_configure(side="right",padx=0)
         self.log=tk.Text(self,height=2,bg=PANEL,fg=SOFT,relief="flat",padx=8,pady=4,
                          state="disabled",wrap="word",font="Inter 9")
-        self.log.pack(padx=9,pady=(0,7),fill="x")
+        self.log.pack(padx=16,pady=(0,8),fill="x")
         self.session = existing_session()
         if self.session:
             speed_file = self.session.address.with_name("walk-speed")
@@ -156,10 +169,23 @@ class App(tk.Tk):
         self.after(80, self.poll)
 
     def write(self, text):
-        if text.startswith("Рюкзак "):
+        if text.startswith(("Не удалось прочитать рюкзак","Ошибка • Рюкзак","Старт •")):
+            self.percent.set("—")
+            self.bar["value"]=0
+        if text.startswith("Рюкзак ") and text.endswith("%"):
             self.percent.set(text.split()[1])
             self.bar["value"] = float(self.percent.get().rstrip("%"))
             return
+        if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
+                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди")):
+            try:
+                trace = ROOT / "route.log"
+                if trace.exists() and trace.stat().st_size > 256000:
+                    trace.replace(ROOT / "route.previous.log")
+                with trace.open("a", encoding="utf-8") as out:
+                    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, file=out)
+            except OSError:
+                pass  # Diagnostics must not interrupt the stop button.
         self.log.configure(state="normal")
         self.log.insert("end", time.strftime("%H:%M:%S   ") + text + "\n")
         if int(self.log.index("end").split(".")[0]) > 300:
@@ -181,6 +207,7 @@ class App(tk.Tk):
                 raise ValueError("Проверьте область шкалы")
             cfg.update(self.quests.settings())
             cfg["background"]=self.background.get()
+            cfg["performance"]=self.profile.get()
             cfg["auto_speed"]=True
             cfg["hive"]=startup.preference(cfg["hive"])
             cfg["output"] = ""
@@ -191,7 +218,7 @@ class App(tk.Tk):
             self.editor.save(plan)
             self.cfg = cfg
             self.write("Настройки сохранены. Изменения действуют со следующего запуска.")
-            return {**cfg,"plan":plan,"once":self.once.get()}
+            return {**cfg,"plan":plan}
         except (ValueError, OSError) as exc:
             messagebox.showerror("Настройки", str(exc))
 
@@ -219,6 +246,8 @@ class App(tk.Tk):
         # Override only this run. Keep the saved Start preference untouched.
         if quest_run:
             cfg = {**cfg, "quest_mode": True}
+        if not inspect and self.session and not self.join_pending and self.claimed is not None:
+            cfg["hive"] = self.claimed
         if cfg["hive"] == "auto" and not inspect and self.session and not self.join_pending:
             if self.claimed is None:
                 return self.write("Номер текущего улья неизвестен. Укажите его вручную или начните новую сессию с «Авто».")
@@ -245,6 +274,12 @@ class App(tk.Tk):
             self.write("Квесты • проверю журнал и выберу цель на полях из очереди.")
         threading.Thread(target=self.worker, args=(cfg, inspect), daemon=True).start()
 
+    def measure(self):
+        try:
+            self.events.put(("profile",*performance.benchmark()))
+        except Exception as exc:
+            self.events.put(f"Auto • резервный режим Lite • {exc}")
+
     def worker(self, cfg, inspect):
         try:
             if inspect is True:
@@ -256,6 +291,11 @@ class App(tk.Tk):
                 self.events.put(f"Рюкзак {vision.fill(shot, cfg):.1%}")
                 self.events.put("Измерение завершено.")
                 return
+            mode=cfg["performance"]
+            if mode=="Auto":mode=self.auto_profile
+            threads,cfg["token_interval"],self.preview_delay=performance.PROFILES[mode]
+            cv2.setNumThreads(threads)
+            self.events.put(f"Nectar AI • {mode} • проверка токенов каждые {cfg['token_interval']} шагов")
             template = DATA / "make_honey.png"
             honey = cv2.imread(str(template if template.exists() else ROOT / "honey.default.png"))
             if not inspect and (honey is None or honey.std(axis=(0, 1)).max() < 5):
@@ -337,7 +377,10 @@ class App(tk.Tk):
     def poll(self):
         while not self.events.empty():
             item = self.events.get()
-            if isinstance(item, tuple) and item[0]=="hive":
+            if isinstance(item,tuple) and item[0]=="profile":
+                _,self.auto_profile,description,ms=item
+                self.machine.set(f"{description}\nAuto → {self.auto_profile}  ·  Тест кадра {ms:.1f} мс  ·  Профиль применяется при старте")
+            elif isinstance(item, tuple) and item[0]=="hive":
                 self.claimed = item[1]
                 self.slot_label.set(f"  Сейчас №{self.claimed}")
                 if self.fields["hive"].get() != "Авто":

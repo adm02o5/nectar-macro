@@ -1,3 +1,4 @@
+from itertools import count
 import time
 
 PATTERNS = {
@@ -31,7 +32,9 @@ def movement(io,cfg,keys):
 
 def gather(io, cfg, read, interrupt=lambda:False, assist=None):
     start=time.monotonic()
-    for lap in range(cfg["max_rounds"]):
+    rounds = cfg["max_rounds"]
+    minutes = cfg.get("minutes", 15)
+    for lap in (count() if rounds == 0 else range(rounds)):
         for keys in PATTERNS[cfg["pattern"]].split():
             if read() >= cfg["full"]:
                 io.hold("", .2)
@@ -39,7 +42,7 @@ def gather(io, cfg, read, interrupt=lambda:False, assist=None):
                     return "Порог заполнения"
             if interrupt():
                 return "Задача в очереди"
-            if time.monotonic()-start >= cfg.get("minutes",15)*60:
+            if minutes and time.monotonic()-start >= minutes*60:
                 return "Лимит времени"
             if assist:
                 assist(lap,keys)

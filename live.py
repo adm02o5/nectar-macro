@@ -155,7 +155,7 @@ class Live:
                 self.next_at=now+.5
             else:
                 self.inflight=True
-                self.next_at=now+(.32 if self.app.busy else .15)
+                self.next_at=now+(self.app.preview_delay if self.app.busy else .20)
                 size=(canvas.winfo_width(),canvas.winfo_height())
                 threading.Thread(target=self.fetch,args=(session,canvas,size),daemon=True).start()
         self.app.after(40,self.tick)

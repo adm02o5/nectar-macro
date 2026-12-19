@@ -98,17 +98,37 @@ def claim(io, cfg, capture, report):
             io.hold("W", 2.27*scale)
         current = slot
         io.hold("",.65)
-        if not pine.hint(shot(),"claim"):
-            continue
+        if try_claim(io,shot,slot,report):
+            return slot
+
+    # Last nominal stop is at one end. Sweep back in small increments.
+    return rescan(io,shot,current,scale,report)
+
+
+def try_claim(io,shot,slot,report):
+    if not pine.hint(shot(),"claim"):
+        return False
+    io.hold("",.25)
+    if not pine.hint(shot(),"claim"):
+        return False
+    io.hold("E",.12)
+    for _ in range(30):
+        io.hold("",.4)
+        f=shot()
+        if pine.hint(f,"idle") or pine.hint(f,"honey"):
+            report(f"Улей занят персонажем • расчётный номер {slot}")
+            return True
+    raise RuntimeError("Нажал E, но игра не подтвердила выбор улья")
+
+
+def rescan(io,shot,edge,scale,report):
+    report("Повторный поиск • проверяю подсказку на каждом коротком шаге")
+    direction=1 if edge==1 else -1
+    key="D" if direction==1 else "A"
+    for i in range(1,25):
+        io.hold(key,.32*scale)
         io.hold("",.25)
-        if not pine.hint(shot(),"claim"):
-            continue
-        io.hold("E",.12)
-        for _ in range(30):
-            io.hold("",.4)
-            f=shot()
-            if pine.hint(f,"idle") or pine.hint(f,"honey"):
-                report(f"Улей занят персонажем • расчётный номер {slot}")
-                return slot
-        raise RuntimeError("Нажал E, но игра не подтвердила выбор улья")
-    raise RuntimeError("Не нашёл свободный улей. Проверьте позицию персонажа")
+        slot=max(1,min(6,edge+direction*round(i*.32/movespeed.SECONDS_PER_HIVE)))
+        if try_claim(io,shot,slot,report):
+            return slot
+    raise RuntimeError("Не вижу Claim Hive. Проверьте положение на площадке и язык игры")

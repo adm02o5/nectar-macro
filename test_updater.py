@@ -33,3 +33,15 @@ class Updates(unittest.TestCase):
             Path(tmp,".no-update").touch()
             updater.launch()
             self.assertEqual(run.call_count,2)
+
+    def test_denied_updates(self):
+        with patch.object(updater.sys,"frozen",True,create=True), patch.object(Path,"mkdir",side_effect=PermissionError), patch.object(updater.urllib.request,"urlopen") as network:
+            updater.launch(download=False)
+            self.assertIn("недоступна",updater.launch(start=False))
+            network.assert_not_called()
+
+    def test_separate_user_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(updater.os.environ,LOCALAPPDATA=tmp):
+            Path(tmp,"NectarMacro").write_text("keep")
+            self.assertEqual(updater.profile(),Path(tmp,"NectarMacro-User"))
+            self.assertEqual(Path(tmp,"NectarMacro").read_text(),"keep")

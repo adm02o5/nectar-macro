@@ -9,9 +9,27 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = "1.0.5"
-DATA = Path(os.environ["LOCALAPPDATA"]) / "NectarMacro"
-DATA.mkdir(exist_ok=True)
+VERSION = "1.0.6"
+def profile():
+    base=Path(os.environ.get("LOCALAPPDATA") or Path.home()/"AppData"/"Local")
+    for folder in (base/"NectarMacro",base/"NectarMacro-User",Path.home()/"NectarMacro-User"):
+        try:
+            folder.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+            for name in ("config.json","plans.json"):
+                try:
+                    with (folder/name).open("rb"):
+                        pass
+                except FileNotFoundError:
+                    pass
+            return folder
+        except OSError:
+            continue
+    raise PermissionError("Не удалось открыть папку настроек пользователя")
+
+
+DATA=profile()
 API = "https://api.github.com/repos/adm02o5/nectar-macro/releases/latest"
 
 
@@ -26,11 +44,16 @@ def number(tag):
     return tuple(map(int, tag.lstrip("v").split(".")))
 
 
-def launch():
+def launch(*,download=True,start=True):
     if not getattr(sys, "frozen", False) or (DATA / ".no-update").exists():
         return "Обновление отключено"
     cache = DATA / "updates"
-    cache.mkdir(exist_ok=True)
+    if not download:
+        return cached(cache)
+    try:
+        cache.mkdir(exist_ok=True)
+    except OSError:
+        return "Папка обновлений недоступна • запущена локальная версия"
     status = "Нет связи с GitHub • локальная версия"
     try:
         with urllib.request.urlopen(API, timeout=4) as response:
@@ -57,10 +80,20 @@ def launch():
                     part.replace(dest)
             marker = cache / (tag + ".sha256")
             marker.write_text(sha)
+            status = "Обновление готово • перезапустите Nectar Macro"
     except Exception:
         status = "Обновление недоступно • локальная версия"
-    for marker in sorted(cache.glob("v*.*.*.sha256"), reverse=True,
-                         key=lambda p: tuple(int(n) for n in re.findall(r"\d+",p.stem))):
+    return cached(cache,status) if start else status
+
+
+def cached(cache,status="Локальная версия"):
+    try:
+        markers=sorted((p for p in cache.glob("v*.*.*.sha256")
+                        if re.fullmatch(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}",p.stem)),
+                       reverse=True,key=lambda p:number(p.stem))
+    except OSError:
+        return status
+    for marker in markers:
         try:
             if number(marker.stem) <= number(VERSION):
                 continue

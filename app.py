@@ -4,8 +4,8 @@ from updater import DATA, VERSION, launch
 import ctypes
 ctypes.windll.user32.SetProcessDPIAware()
 status = "Локальная версия"
-if __name__ == "__main__" and len(sys.argv)==1:
-    status = launch()
+if len(sys.argv)==1 and getattr(sys,"frozen",False):
+    status = launch(download=False)
 
 import json
 import queue
@@ -182,9 +182,9 @@ class App(tk.Tk):
         if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
                             "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди")):
             try:
-                trace = ROOT / "route.log"
+                trace = DATA / "route.log"
                 if trace.exists() and trace.stat().st_size > 256000:
-                    trace.replace(ROOT / "route.previous.log")
+                    trace.replace(DATA / "route.previous.log")
                 with trace.open("a", encoding="utf-8") as out:
                     print(time.strftime("%Y-%m-%d %H:%M:%S"), text, file=out)
             except OSError:
@@ -424,7 +424,7 @@ class App(tk.Tk):
             self.after(80, self.poll)
 
 
-if __name__ == "__main__":
+def run():
     if "--self-test" in sys.argv:
         import traceback
         try:
@@ -445,4 +445,14 @@ if __name__ == "__main__":
             Path("smoke.txt").write_text(traceback.format_exc(),encoding="utf-8")
             sys.exit(1)
     else:
-        App().mainloop()
+        app=App()
+        def check_updates():
+            app.events.put(launch(start=False))
+        if DATA.name!="NectarMacro":
+            app.write(f"Папка настроек недоступна. Использую отдельный профиль {DATA}")
+        app.after(800,lambda:threading.Thread(target=check_updates,daemon=True).start())
+        app.mainloop()
+
+
+if __name__=="__main__":
+    run()

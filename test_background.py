@@ -26,3 +26,13 @@ class Focus(unittest.TestCase):
             self.assertEqual([x.args[:2] for x in post.call_args_list],[(55,c.WM_KEYDOWN),(55,c.WM_LBUTTONDOWN)])
             key.assert_not_called()
             mouse.assert_not_called()
+
+    def test_only_lower_background_player(self):
+        from isolated import c
+        s=Session()
+        with patch.object(s,"target",return_value=42), patch.object(gui,"IsIconic",return_value=False), patch.object(gui,"SetWindowPos") as move:
+            self.assertFalse(s.send_behind())
+            move.assert_not_called()
+            s.background=True
+            self.assertTrue(s.send_behind())
+            move.assert_called_once_with(42,c.HWND_BOTTOM,0,0,0,0,c.SWP_NOMOVE|c.SWP_NOSIZE|c.SWP_NOACTIVATE)

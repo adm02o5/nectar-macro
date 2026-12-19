@@ -81,6 +81,19 @@ class Session:
             raise RuntimeError("Окно Roblox закрыто")
         return self.hwnd
 
+    def send_behind(self):
+        if not self.background:
+            return False
+        hwnd=self.target()
+        if gui.IsIconic(hwnd):
+            raise RuntimeError("Разверните Roblox из панели задач")
+        try:
+            gui.SetWindowPos(hwnd,c.HWND_BOTTOM,0,0,0,0,
+                             c.SWP_NOMOVE | c.SWP_NOSIZE | c.SWP_NOACTIVATE)
+        except gui.error:
+            return False
+        return True
+
     def capture(self):
         if self.background:
             return background.capture(self.target())

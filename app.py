@@ -120,7 +120,7 @@ class App(tk.Tk):
         tk.Checkbutton(form,text="Фоновый режим Windows 11 • экспериментальный",
                        variable=self.background,bg=PANEL,fg=INK,selectcolor=BG,
                        activebackground=PANEL,activeforeground=GOLD).grid(row=4,column=0,columnspan=2,sticky="w")
-        tk.Label(form,text="После открытия Roblox перейдите в браузер. Не сворачивайте игру. Изменения действуют со следующего старта.",
+        tk.Label(form,text="Roblox откроется за другими окнами. Не сворачивайте его. Режим применяется при старте.",
                  bg=PANEL,fg=SOFT).grid(row=5,column=0,columnspan=2,sticky="w")
         tools=tk.Frame(form,bg=PANEL)
         tools.grid(row=8,column=0,columnspan=2,sticky="w",pady=8)
@@ -318,7 +318,10 @@ class App(tk.Tk):
                     return
             self.session.background = cfg["background"]
             if self.session.background:
-                self.events.put("Фон • перейдите в браузер, оставив Roblox открытым")
+                if self.session.send_behind():
+                    self.events.put("Фон • Roblox отправлен за другие окна. Не сворачивайте игру.")
+                else:
+                    self.events.put("Фон • переключитесь в браузер, не сворачивая Roblox")
             with ExitStack() as stack:
                 io = Remote(cfg["keyboard"], stack, self.session)
                 self.io = io

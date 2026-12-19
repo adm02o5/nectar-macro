@@ -132,7 +132,7 @@ HONEY_LABEL=np.load(Path(__file__).with_name("labels.npz"))["honey"]
 _cached=None
 
 
-def _match(gray, label, sx, sy, left, right, top=0, bottom=118):
+def _match(gray, label, sx, sy, left, right, top=0, bottom=155):
     template=cv2.resize(label,None,fx=sx,fy=sy,interpolation=cv2.INTER_AREA)
     part=gray[top:bottom,left:right]
     if min(np.subtract(part.shape,template.shape))<0:
@@ -144,7 +144,7 @@ def _match(gray, label, sx, sy, left, right, top=0, bottom=118):
 
 def _anchors(gray,sx,sy):
     # The two labels are 300 reference pixels apart, on the same baseline.
-    p,x,y=_match(gray,HUD,sx,sy,604,758)
+    p,x,y=_match(gray,HUD,sx,sy,575,805)
     if p<.68:
         return
     expected=round(x-300*sx)
@@ -158,15 +158,15 @@ def check_game(f):
     global _cached
     if f.shape[:2]!=(1040,1280):
         raise RuntimeError("Неверный размер кадра Roblox")
-    gray=cv2.cvtColor(f[:118],cv2.COLOR_BGR2GRAY)
+    gray=cv2.cvtColor(f[:155],cv2.COLOR_BGR2GRAY)
     p,x,y=_match(gray,HUD,1.,1.,630,699,19,63)
     if p>=.85 and abs(x-669)<=1 and abs(y-40.5)<=1:
         return f
     match=_anchors(gray,*_cached) if _cached else None
     if not match:
         candidates=(_anchors(gray,sx,sy)
-                    for sx in (.5,.6,.7,.8,.9,1.,1.1,1.2,1.3,1.4,1.5)
-                    for sy in (.65,.8,.9,1.,1.1,1.2,1.35,1.5))
+                    for sx in (.28,.32,.37,.4,.45,.5,.6,.7,.8,.9,1.,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8)
+                    for sy in (.54,.65,.72,.8,.9,1.,1.1,1.2,1.35,1.5,1.65,1.8))
         match=max(filter(None,candidates),default=None)
     if not match:
         raise RuntimeError("Не вижу Honey и Pollen. Проверьте язык и масштаб окна Roblox")

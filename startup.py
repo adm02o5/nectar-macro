@@ -43,7 +43,7 @@ def claim(io, cfg, capture, report):
         except RuntimeError as exc:
             if _ == 0 or _ % 20 == 0:
                 report(f"Захват Roblox • {exc}")
-            if _ >= 12:
+            if _ >= 12 or (cfg.get("hide_game") and io.session.pending is not None and io.session.pending.is_alive()):
                 raise
             continue
         try:
@@ -52,6 +52,8 @@ def claim(io, cfg, capture, report):
             if _ in (4, 30, 90):
                 report(f"Кадр получен • {exc}")
             continue
+        if cfg.get("hide_game"):
+            verify_hidden(io,capture,report)
         if pine.hint(frame,"idle") or pine.hint(frame,"honey"):
             report("Персонаж уже у своего улья")
             return None if preference(cfg["hive"]) == "auto" else preference(cfg["hive"])
@@ -64,7 +66,7 @@ def claim(io, cfg, capture, report):
         io.wait()
         return vision.check_game(capture())
     shot()
-    if cfg.get("background"):
+    if cfg.get("background") and not cfg.get("hide_game"):
         report("Проверка фона • переключитесь в браузер в течение 30 секунд")
         for _ in range(60):
             if not io.session.focused():
@@ -143,3 +145,13 @@ def rescan(io,shot,edge,scale,report):
         if try_claim(io,shot,slot,report):
             return slot
     raise RuntimeError("Не вижу Claim Hive. Проверьте положение на площадке и язык игры")
+
+def verify_hidden(io,capture,report):
+    first=io.session.changed_at
+    for _ in range(12):
+        io.hold("",.35)
+        vision.check_game(capture())
+        if io.session.changed_at>first:
+            report("Скрытое окно передаёт свежие кадры")
+            return
+    raise RuntimeError("Игра замерла после скрытия. Отключите скрытие Roblox")

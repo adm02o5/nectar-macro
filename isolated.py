@@ -1,5 +1,6 @@
 """Foreground and optional window-only Roblox session on Windows."""
 import background
+import queue
 import os
 import ctypes
 import time
@@ -29,11 +30,18 @@ def player(hwnd):
 
 
 class Session:
+    def __init__(self):
+        self.capture_lock=threading.Lock()
+
     background = False
     ready = False
     attached = True
     address = DATA / "session"
     hwnd = None
+    hidden = False
+    last_frame = None
+    changed_at = 0.
+    pending = None
 
     @property
     def env(self):
@@ -81,6 +89,42 @@ class Session:
             raise RuntimeError("Окно Roblox закрыто")
         return self.hwnd
 
+    def hide(self):
+        if not self.background:
+            raise RuntimeError("Скрытие требует оконного ввода")
+        hwnd=self.target()
+        if gui.IsIconic(hwnd) or not gui.IsWindowVisible(hwnd):
+            raise RuntimeError("Перед запуском откройте окно Roblox")
+        self.hidden=True
+        self.last_frame=None
+
+        self.visibility(False)
+
+    def visibility(self, visible):
+        hwnd=self.target()
+        flags=c.SWP_NOSIZE | c.SWP_NOMOVE | c.SWP_NOZORDER | c.SWP_NOACTIVATE | 0x4000
+        gui.SetWindowPos(hwnd,0,0,0,0,0,flags | (c.SWP_SHOWWINDOW if visible else c.SWP_HIDEWINDOW))
+        for _ in range(40):
+            if bool(gui.IsWindowVisible(hwnd))==visible:
+                return
+            time.sleep(.025)
+        raise RuntimeError("Windows не подтвердила изменение видимости Roblox")
+
+    def restore(self):
+        if self.hidden:
+            if self.ready and player(self.hwnd):
+                self.visibility(True)
+            self.hidden=False
+
+    def track(self,frame):
+        sample=cv2.resize(frame[170:920],(96,60),interpolation=cv2.INTER_AREA)
+        now=time.monotonic()
+        if self.last_frame is None or cv2.absdiff(sample,self.last_frame).mean()>.15:
+            self.last_frame=sample
+            self.changed_at=now
+        elif now-self.changed_at>6:
+            raise RuntimeError("Скрытый Roblox не обновляет кадры. Отключите скрытие")
+
     def send_behind(self):
         if not self.background:
             return False
@@ -94,9 +138,39 @@ class Session:
             return False
         return True
 
+    def hidden_capture(self,hwnd):
+        # PrintWindow can block in the client. Never block F3 or start a queue of calls.
+        if self.pending is not None and self.pending.is_alive():
+            raise RuntimeError("Roblox не отвечает на запрос кадра")
+        result=queue.Queue(1)
+        def read():
+            try:
+                result.put(background.capture(hwnd))
+            except Exception as exc:
+                result.put(exc)
+        self.pending=threading.Thread(target=read,daemon=True)
+        self.pending.start()
+        self.pending.join(2)
+        if self.pending.is_alive():
+            raise RuntimeError("Roblox не отвечает после скрытия")
+        value=result.get_nowait()
+        if isinstance(value,Exception):
+            raise value
+        return value
+
     def capture(self):
+        with self.capture_lock:
+            return self._capture()
+
+    def _capture(self):
         if self.background:
-            return background.capture(self.target())
+            hwnd=self.target()
+            frame=self.hidden_capture(hwnd) if self.hidden else background.capture(hwnd)
+            if self.hidden:
+                if gui.IsWindowVisible(hwnd):
+                    raise RuntimeError("Roblox снова показал окно. Скрытый режим остановлен")
+                self.track(frame)
+            return frame
         x,y,w,h = self.rect()
         with mss.mss() as screen:
             frame = np.array(screen.grab((x,y,x+w,y+h)))[:,:,:3]
@@ -105,6 +179,7 @@ class Session:
         return cv2.resize(frame, (1280,1040))
 
     def close(self):
+        self.restore()
         self.ready = False
 
 

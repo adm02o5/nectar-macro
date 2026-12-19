@@ -118,10 +118,13 @@ class App(tk.Tk):
                  justify="left",bg=PANEL,fg=SOFT).grid(row=7,column=0,columnspan=2,sticky="w",pady=12)
         self.background = tk.BooleanVar(value=self.cfg.get("background",False))
         tk.Checkbutton(form,text="Фоновый режим Windows 11 • экспериментальный",
-                       variable=self.background,bg=PANEL,fg=INK,selectcolor=BG,
+                       variable=self.background,command=lambda:self.hide_game.set(False) if not self.background.get() else None,bg=PANEL,fg=INK,selectcolor=BG,
                        activebackground=PANEL,activeforeground=GOLD).grid(row=4,column=0,columnspan=2,sticky="w")
-        tk.Label(form,text="Roblox откроется за другими окнами. Не сворачивайте его. Режим применяется при старте.",
-                 bg=PANEL,fg=SOFT).grid(row=5,column=0,columnspan=2,sticky="w")
+        self.hide_game=tk.BooleanVar(value=self.cfg.get("hide_game",False))
+        tk.Checkbutton(form,text="Скрыть Roblox • включает фон, Стоп возвращает окно",
+                       variable=self.hide_game,command=lambda:self.background.set(True) if self.hide_game.get() else None,
+                       bg=PANEL,fg=INK,selectcolor=BG,activebackground=PANEL,
+                       activeforeground=GOLD).grid(row=5,column=0,columnspan=2,sticky="w")
         tools=tk.Frame(form,bg=PANEL)
         tools.grid(row=8,column=0,columnspan=2,sticky="w",pady=8)
         self.inspect = button(tools, "Проверить шкалу", lambda: self.start(True))
@@ -206,7 +209,8 @@ class App(tk.Tk):
             if min(x, y) < 0 or min(w, h) <= 0:
                 raise ValueError("Проверьте область шкалы")
             cfg.update(self.quests.settings())
-            cfg["background"]=self.background.get()
+            cfg["hide_game"]=self.hide_game.get()
+            cfg["background"]=self.background.get() or cfg["hide_game"]
             cfg["performance"]=self.profile.get()
             cfg["auto_speed"]=True
             cfg["hive"]=startup.preference(cfg["hive"])
@@ -317,7 +321,10 @@ class App(tk.Tk):
                 if self.cancel.is_set():
                     return
             self.session.background = cfg["background"]
-            if self.session.background:
+            if cfg["hide_game"]:
+                self.session.hide()
+                self.events.put("Roblox скрыт • проверяю кадры. Стоп или F3 вернёт окно")
+            elif self.session.background:
                 if self.session.send_behind():
                     self.events.put("Фон • Roblox отправлен за другие окна. Не сворачивайте игру.")
                 else:
@@ -328,6 +335,9 @@ class App(tk.Tk):
                 if self.cancel.is_set():
                     return
                 io.active.set()
+                if cfg["hide_game"] and (inspect or not self.join_pending):
+                    vision.check_game(self.session.capture())
+                    startup.verify_hidden(io,self.session.capture,self.events.put)
                 if not inspect and not self.join_pending:
                     if cfg.get("auto_speed") and self.session_speed is not None:
                         cfg["speed"]=self.session_speed
@@ -359,6 +369,12 @@ class App(tk.Tk):
         except Exception as exc:
             self.events.put(f"Ошибка • {exc}")
         finally:
+            if self.session and self.session.hidden:
+                try:
+                    self.session.restore()
+                    self.events.put("Окно Roblox возвращено")
+                except Exception as exc:
+                    self.events.put(f"Не удалось показать Roblox • {exc}")
             self.io = None
             self.events.put(None)
 

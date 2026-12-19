@@ -33,3 +33,13 @@ class WindowsHUD(unittest.TestCase):
         capture=Mock(side_effect=RuntimeError("Нет изображения в фоне"))
         with self.assertRaisesRegex(RuntimeError,"Нет изображения в фоне"):
             startup.claim(Mock(),dict(speed=28,hive=2),capture,Mock())
+
+    def test_hidden_requires_fresh_frames(self):
+        import startup
+        from unittest.mock import Mock,patch
+        io=Mock()
+        io.session.changed_at=1
+        with patch("startup.vision.check_game"):
+            with self.assertRaises(RuntimeError):
+                startup.verify_hidden(io,Mock(),Mock())
+            startup.verify_hidden(io,lambda:setattr(io.session,"changed_at",2),Mock())

@@ -36,3 +36,31 @@ class Focus(unittest.TestCase):
             s.background=True
             self.assertTrue(s.send_behind())
             move.assert_called_once_with(42,c.HWND_BOTTOM,0,0,0,0,c.SWP_NOMOVE|c.SWP_NOSIZE|c.SWP_NOACTIVATE)
+
+    def test_real_windows_visibility(self):
+        import tkinter as tk
+        import ctypes
+        root=tk.Tk()
+        self.addCleanup(root.destroy)
+        root.geometry("800x600")
+        root.update()
+        s=Session()
+        s.hwnd=ctypes.windll.user32.GetAncestor(root.winfo_id(),2)
+        s.ready=s.background=True
+        with patch("isolated.player",side_effect=lambda h:h==s.hwnd):
+            try:
+                s.hide()
+                self.assertFalse(gui.IsWindowVisible(s.hwnd))
+            finally:
+                s.restore()
+            self.assertTrue(gui.IsWindowVisible(s.hwnd))
+
+    def test_frozen_frame(self):
+        import numpy as np
+        s=Session()
+        frame=np.zeros((1040,1280,3),np.uint8)
+        with patch("isolated.time.monotonic",side_effect=[1,4,11]):
+            s.track(frame)
+            s.track(frame+20)
+            with self.assertRaises(RuntimeError):
+                s.track(frame+20)

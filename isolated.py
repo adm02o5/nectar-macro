@@ -211,7 +211,15 @@ def linked_games():
             parent = (Path("/proc")/cols[1]/"stat").read_text().rsplit(")",1)[1].split()[1]
             if parent=="1":
                 continue
-            for pid in Path(f"/proc/{parent}/task/{parent}/children").read_text().split():
+            # Linux tracks children per thread. The GUI launches the game
+            # from a worker, not necessarily the process leader.
+            children=set()
+            for listing in Path(f"/proc/{parent}/task").glob("*/children"):
+                try:
+                    children.update(listing.read_text().split())
+                except OSError:
+                    continue
+            for pid in children:
                 try:
                     args=Path(f"/proc/{pid}/cmdline").read_bytes().decode().strip("\0").split("\0")
                     if Path(args[0]).name=="wayvnc" and args[-1].startswith("unix:"):

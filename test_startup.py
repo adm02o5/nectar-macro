@@ -33,3 +33,17 @@ class JoinTest(unittest.TestCase):
             self.assertEqual(startup.slots(value), [4,5,6,3,2,1])
         self.assertEqual(startup.preference("Авто"), "auto")
         self.assertEqual(startup.preference("3"), 3)
+
+    @patch("startup.pine.hint",side_effect=lambda f,k:f==k)
+    def test_sweep(self,_):
+        frames=iter(["trade","claim","trade","claim","claim","idle"])
+        io=Mock()
+        self.assertEqual(startup.rescan(io,lambda:next(frames),1,1,Mock()),2)
+        self.assertEqual(sum(c.args[0]=="E" for c in io.hold.call_args_list),1)
+
+    @patch("startup.pine.hint",return_value=False)
+    def test_unrelated_prompt(self,_):
+        io=Mock()
+        with self.assertRaisesRegex(RuntimeError,"Claim Hive"):
+            startup.rescan(io,lambda:"trade",6,1,Mock())
+        self.assertFalse(any(c.args[0]=="E" for c in io.hold.call_args_list))

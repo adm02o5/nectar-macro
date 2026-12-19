@@ -17,3 +17,22 @@ def row(frame):
         if region.mean()>28:
             hits.append(y+230+h*.55)
     return float(np.median(hits)) if hits else None
+
+
+def distant_row(frame):
+    """Two thin, aligned hive pads beyond the large leaderboard disc."""
+    hsv=cv2.cvtColor(frame[180:500],cv2.COLOR_BGR2HSV)
+    white=cv2.inRange(hsv,(0,0,208),(179,50,255))
+    rim=cv2.inRange(hsv,(16,82,125),(37,255,255))
+    rim |= cv2.inRange(hsv,(105,130,100),(130,255,255))
+    hits=[]
+    for contour in cv2.findContours(white,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x,y,w,h=cv2.boundingRect(contour)
+        if not (90<=w<=400 and 6<=h<=46 and w>=5*h and y+h<300):
+            continue
+        if rim[y+h:y+h+18,x:x+w].mean()<75:
+            continue
+        if any(abs(y-yy)<28 and abs(x-xx)>180 for xx,yy in hits):
+            return True
+        hits.append((x,y))
+    return False

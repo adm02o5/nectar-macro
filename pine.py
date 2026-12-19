@@ -142,8 +142,8 @@ def home(io,cfg,frame,report):
     search(io,cfg,frame,report)
 
 
-def approach_pads(io,cfg,frame,report):
-    from pads import row
+def approach_pads(io,cfg,frame,report,allow_detour=True):
+    from pads import row,distant_row
     scale=cfg["base_speed"]/cfg["speed"]
     io.hold("W",.86*scale)
     io.hold("",.45)
@@ -152,6 +152,12 @@ def approach_pads(io,cfg,frame,report):
         shot=frame()
         if hint(shot,"honey") or hint(shot,"idle"):
             return
+        if distant_row(shot):
+            report("Вижу дальний ряд • подхожу к ульям")
+            io.hold("W",.38*scale)
+            io.hold("",.25)
+            seen=False
+            continue
         y=row(shot)
         kind,score=scene.predict(shot)
         if kind=="road" and score>.85:
@@ -182,13 +188,128 @@ def approach_pads(io,cfg,frame,report):
         kind,score=scene.predict(shot)
         if hint(shot,"honey") or hint(shot,"idle") or (y is not None and 465<y<740 and not (kind=="road" and score>.85)):
             return
+    return detour(io,cfg,frame,report,shot,allow_detour)
+
+
+def detour(io,cfg,frame,report,shot,allow_detour=True):
+    if blue_end(shot):
+        report("Крайний синий улей слева • выхожу к ряду")
+        io.hold("S",.63)
+        return
+    if allow_detour and red_field(shot):
+        report("Красное поле у стены • иду влево к ульям")
+        route(io,cfg,steps("A+SPACE/.15 A/2.1 A+SPACE/.15 A/2.0"))
+        io.hold("",.4)
+        shot=frame()
+        if meadow(shot):
+            cross_meadow(io,cfg,report)
+        if not red_shop(shot) and not right_platform(shot):
+            return approach_pads(io,cfg,frame,report,False)
+    if allow_detour and red_shop(shot):
+        report("Красная постройка • обхожу слева к ульям")
+        route(io,cfg,steps("A+SPACE/.15 A/2.5 W+SPACE/.15 W/1.1"))
+        return approach_pads(io,cfg,frame,report,False)
+    if allow_detour and right_platform(shot):
+        report("Жёлтая площадка справа • обхожу ограду")
+        io.hold("A",2.1)
+        io.hold("",.25)
+        if not fence_visible(frame()):
+            raise RuntimeError("Ограда не подтверждена. Сохраняю пыльцу")
+        io.hold("A",1.7)
+        io.hold("",.25)
+        if not fence_visible(frame()):
+            raise RuntimeError("Потерял ограду. Сохраняю пыльцу")
+        for _ in range(3):
+            io.hold("W SPACE",.15)
+            io.hold("W",1.55)
+            f=frame()
+            if hint(f,"honey") or hint(f,"idle"):
+                return
+        return approach_pads(io,cfg,frame,report,False)
     raise RuntimeError("Не вижу ряд площадок. Сохраняю пыльцу")
+
+
+def blue_end(shot):
+    hsv=cv2.cvtColor(shot,cv2.COLOR_BGR2HSV)
+    blue=cv2.inRange(hsv[120:610,:600],(102,110,110),(133,255,255))
+    wood=cv2.inRange(hsv[320:900,850:],(6,38,50),(23,220,245))
+    gold=cv2.inRange(hsv[120:610,:220],(8,110,160),(37,255,255))
+    return blue.mean()>60 and wood.mean()>58 and gold.mean()>12
+
+
+def meadow(shot):
+    floor=cv2.cvtColor(shot[400:910],cv2.COLOR_BGR2HSV)
+    green=cv2.inRange(floor,(38,65,58),(90,255,255))
+    h,s,v=cv2.split(floor)
+    dots=(((h<9)|(h>170)|((h>102)&(h<130)))&(s>110)&(v>115))
+    wall=cv2.cvtColor(shot[200:870,850:],cv2.COLOR_BGR2HSV)
+    if cv2.inRange(wall,(17,125,94),(34,255,255)).mean()>215 and green[:,:480].mean()>85:
+        return True
+    white=cv2.inRange(floor,(0,0,180),(179,50,255))
+    flowers=sum(1 for c in cv2.findContours(white,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0] if 140<cv2.contourArea(c)<4200 and cv2.boundingRect(c)[2]>21)
+    return green.mean()>86 and dots.mean()>.018 and flowers>=10
+
+
+def red_field(shot):
+    hsv=cv2.cvtColor(shot,cv2.COLOR_BGR2HSV)
+    def red(area):
+        h,s,v=cv2.split(area)
+        return (((h<9)|(h>170))&(s>125)&(v>45)).mean()
+    floor=hsv[580:900]
+    green=cv2.inRange(floor,(36,70,65),(90,255,255))
+    return red(hsv[85:350,700:])>.48 and red(floor)>.045 and green.mean()>51
+
+
+def red_shop(shot):
+    # Red wall above the player, yellow floor on the left and a grey gate.
+    hsv=cv2.cvtColor(shot,cv2.COLOR_BGR2HSV)
+    h,s,v=cv2.split(hsv[95:435,400:830])
+    red=((h<8)|(h>172))&(s>130)&(v>55)
+    floor=cv2.inRange(hsv[390:610,:365],(16,105,135),(36,255,255))
+    gate=cv2.inRange(hsv[80:580,890:1240],(0,0,65),(180,38,235))
+    wall=cv2.inRange(hsv[90:610,975:],(170,120,65),(180,255,255))
+    sign=cv2.inRange(hsv[160:325,490:650],(0,125,55),(9,255,255))
+    return floor.mean()>32 and ((red.mean()>.20 and gate.mean()>45)
+                                or (wall.mean()>135 and sign.mean()>50))
+
+
+def right_platform(shot):
+    # Yellow floor to the right of the flower field, with grass to the left.
+    hsv=cv2.cvtColor(shot,cv2.COLOR_BGR2HSV)
+    yellow=cv2.inRange(hsv[710:910,740:1240],(16,100,140),(36,255,255))
+    grass=cv2.inRange(hsv[580:910,:380],(35,55,40),(92,255,255))
+    return yellow.mean()>90 and grass.mean()>50 and scene.predict(shot)[0]!="hive"
+
+
+def fence_visible(shot):
+    area=shot[180:630,:1050]
+    white=(np.ptp(area,axis=2)<18)&(area[:,:,1]>120)
+    return white.mean()>.08 and (white.mean(axis=0)>.32).sum()>35
+
+
+def leaderboard(shot):
+    area=cv2.cvtColor(shot[165:745,70:1090],cv2.COLOR_BGR2HSV)
+    return cv2.inRange(area,(4,110,15),(23,255,140)).mean()>155
+
+
+def right_wall(shot):
+    hsv=cv2.cvtColor(shot,cv2.COLOR_BGR2HSV)
+    wall=cv2.inRange(hsv[180:800,800:],(0,0,20),(180,70,95))
+    grass=cv2.inRange(hsv[370:830,:315],(38,70,65),(90,255,255))
+    blue=cv2.inRange(hsv[100:355,:340],(100,110,110),(135,255,255))
+    return wall.mean()>200 and grass.mean()>60 and blue.mean()>10
+
+
+def cross_meadow(io,cfg,report):
+    report("Цветы перед ульями • перехожу через ограду")
+    route(io,cfg,steps("W+SPACE/.15 W/1.35 W+SPACE/.15 W/1.4 W+SPACE/.15 W/.9"))
 
 
 def search(io,cfg,frame,report):
     report("Ищу свой улей вдоль ряда")
     crossed=False
     recovered = False
+    board_passed = False
     for key,count in [("A",20),("D",24)]:
         previous = None
         blocked = 0
@@ -200,6 +321,23 @@ def search(io,cfg,frame,report):
                 check=frame()
                 if hint(check,"honey") or hint(check,"idle"):
                     return
+            if not crossed and meadow(shot) and scene.predict(shot)[0]!="hive":
+                crossed=True
+                if cv2.mean(shot[200:870,850:])[0]<55:
+                    io.hold("A",1.25)
+                cross_meadow(io,cfg,report)
+                approach_pads(io,cfg,frame,report,False)
+                previous=None
+                blocked=0
+                continue
+            if not board_passed and leaderboard(shot):
+                board_passed=True
+                report("Обхожу деревянное табло слева")
+                route(io,cfg,steps("S/.92 A+SPACE/.15 A/1.65 W+SPACE/.15 W/1.25"))
+                approach_pads(io,cfg,frame,report,False)
+                previous=None
+                blocked=0
+                continue
             if (not crossed and cfg.get("return_to_hive")==BACK and key=="A"
                     and near_fence(shot)):
                 report("Вижу ограду возле красной базы • переход к ульям")
@@ -221,6 +359,9 @@ def search(io,cfg,frame,report):
             else:
                 blocked = 0
             if blocked >= 2:
+                if recovered and blue_end(shot):
+                    io.hold("S",.63)
+                    return sweep_back(io,cfg,frame,report)
                 if recovered:
                     raise RuntimeError("Нет движения после обхода. Остановка без Reset")
                 report("Нет движения у ульев • отхожу от стены")
@@ -232,6 +373,10 @@ def search(io,cfg,frame,report):
                 continue
             previous = shot
             io.hold(key,.36)
+    if right_wall(frame()):
+        report("Стена рядом с синим ульем • возвращаюсь к ряду")
+        io.hold("A",1.3)
+        approach_pads(io,cfg,frame,report,False)
     sweep_back(io,cfg,frame,report)
 
 

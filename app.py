@@ -69,7 +69,6 @@ class App(tk.Tk):
         self.slot_label = tk.StringVar()
         choice = self.cfg.get("hive", 2)
         self.fields["hive"]=tk.StringVar(value="Авто" if choice=="auto" else str(choice))
-        self.once=tk.BooleanVar(value=True)
         tabs=ttk.Notebook(self,height=416)
         tabs.pack(fill="both",expand=True,padx=16,pady=4)
         self.editor=Editor(tabs,self.cfg)
@@ -164,12 +163,15 @@ class App(tk.Tk):
         self.after(80, self.poll)
 
     def write(self, text):
-        if text.startswith("Рюкзак "):
+        if text.startswith(("Не удалось прочитать рюкзак","Ошибка • Рюкзак","Старт •")):
+            self.percent.set("—")
+            self.bar["value"]=0
+        if text.startswith("Рюкзак ") and text.endswith("%"):
             self.percent.set(text.split()[1])
             self.bar["value"] = float(self.percent.get().rstrip("%"))
             return
         if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
-                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл")):
+                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди")):
             try:
                 trace = ROOT / "route.log"
                 if trace.exists() and trace.stat().st_size > 256000:
@@ -209,7 +211,7 @@ class App(tk.Tk):
             self.editor.save(plan)
             self.cfg = cfg
             self.write("Настройки сохранены. Изменения действуют со следующего запуска.")
-            return {**cfg,"plan":plan,"once":self.once.get()}
+            return {**cfg,"plan":plan}
         except (ValueError, OSError) as exc:
             messagebox.showerror("Настройки", str(exc))
 
@@ -237,6 +239,8 @@ class App(tk.Tk):
         # Override only this run. Keep the saved Start preference untouched.
         if quest_run:
             cfg = {**cfg, "quest_mode": True}
+        if not inspect and self.session and not self.join_pending and self.claimed is not None:
+            cfg["hive"] = self.claimed
         if cfg["hive"] == "auto" and not inspect and self.session and not self.join_pending:
             if self.claimed is None:
                 return self.write("Номер текущего улья неизвестен. Укажите его вручную или начните новую сессию с «Авто».")

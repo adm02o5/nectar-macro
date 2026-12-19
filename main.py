@@ -56,12 +56,22 @@ def convert(io, cfg, frame, honey, report=print):
 def run(io, cfg, honey, report=print, env=None):
     def frame():
         io.wait()
-        return vision.check_game(vision.capture(cfg["output"], env))
+        for attempt in range(5):
+            try:
+                return vision.check_game(vision.capture(cfg["output"], env))
+            except RuntimeError:
+                if attempt==4:
+                    raise
+                io.hold("",.2)
 
     def read():
-        f,value = vision.read_fill(frame,cfg,io,report)
+        f,value = vision.read_or_pause(frame,cfg,io,report)
         if value==0 and not pine.empty(f):
-            value=.001
+            numeric=vision.numeric_fill(f,cfg)
+            if numeric is None:
+                report("Шкала и счётчик расходятся • жду следующего замера")
+                return .001
+            value=numeric
         report(f"Рюкзак {value:.1%}")
         return value
 
@@ -167,10 +177,4 @@ def run(io, cfg, honey, report=print, env=None):
             raise RuntimeError("Нет пыльцы. Проверьте путь и шкалу")
         if reason!="Задача в очереди":
             index+=1
-            if cfg.get("quest_mode") and cfg.get("once"):
-                text,_=quests.scan(io,frame,report)
-                if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
-                    quests.visit(io,cfg,frame,report)
-            if cfg.get("once"):
-                report("Цикл завершён • остановлено")
-                return
+            report(f"Цикл {index} завершён • продолжаю сбор")

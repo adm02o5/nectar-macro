@@ -24,9 +24,9 @@ class Gather:
         rail=tk.Frame(self.page,bg=BG)
         rail.pack(side="left",fill="y",padx=(0,12))
         for glyph,action in (("＋",self.add),("↑",lambda:self.move(-1)),("↓",lambda:self.move(1)),
-                             ("✎",self.edit),("−",self.remove)):
+                             ("✎",self.edit)):
             titles={"＋":"Добавить выбранное поле","↑":"Переместить выше","↓":"Переместить ниже",
-                    "✎":"Настройки поля","−":"Убрать из очереди"}
+                    "✎":"Настройки поля"}
             self.rail_button(rail,glyph,titles[glyph],action)
         self.card=tk.Frame(self.page,bg=PANEL,padx=16,pady=16)
         self.card.pack(fill="x")
@@ -44,26 +44,32 @@ class Gather:
                      state="readonly",width=7)
         self.hive.pack(side="left",padx=8)
         tk.Label(bottom,textvariable=app.slot_label,bg=PANEL,fg=GOLD).pack(side="left")
-        self.once=check(bottom,"Один цикл",app.once)
-        self.once.pack(side="right")
         button(bottom,"Настройки поля",self.edit).pack_configure(side="right",padx=12)
-        self.queue=ttk.Treeview(self.page,columns=("pattern","minutes","limit","back"),
+        self.queue=ttk.Treeview(self.page,columns=("pattern","minutes","limit","back","remove"),
                                 show="tree headings",height=2,selectmode="browse")
         for key,title,width in zip(("#0",*self.queue["columns"]),("Поле","Схема движения","Время","Рюкзак","Возврат"),(245,144,82,82,135)):
             self.queue.heading(key,text=title,anchor="w")
             self.queue.column(key,width=width,anchor="w")
+        self.queue.heading("remove",text="Убрать",anchor="center")
+        self.queue.column("remove",width=76,minwidth=76,stretch=False,anchor="center")
         scroll=ttk.Scrollbar(self.page,command=self.queue.yview)
         scroll.pack(side="right",fill="y")
         self.queue.configure(yscrollcommand=scroll.set)
         self.queue.pack(fill="both",expand=True)
         self.queue.bind("<<TreeviewSelect>>",self.select)
-        self.queue.bind("<Double-1>",lambda e:self.edit())
+        self.queue.bind("<Button-1>",self.row_action)
+        self.queue.bind("<Double-1>",self.double_action)
+        self.queue.bind("<Motion>",lambda e:self.queue.configure(
+            cursor="hand2" if self.remove_target(e) else ""))
+        self.queue.bind("<Delete>",lambda e:self.remove())
         self.name=None
         self.job=None
         self.pending=None
         for name in FIELDS:
-            for key in ("enabled","order","minutes","percent","pattern","mirror","width"):
+            for key in ("enabled","order"):
                 self.vars[name][key].trace_add("write",self.schedule)
+        for key in ("minutes","percent","pattern","mirror","width"):
+            self.vars[FIELDS[0]][key].trace_add("write",self.schedule)
         self.refresh()
 
     def rail_button(self,rail,glyph,title,action):
@@ -104,8 +110,8 @@ class Gather:
             if n not in names:self.queue.delete(n)
         for i,n in enumerate(names):
             v=self.vars[n]
-            data=(f"  {i+1}     {n}",v["pattern"].get(),v["minutes"].get()+" мин",
-                  v["percent"].get()+"%","К улью" if self.editor.data[n]["back"] else "Нет пути")
+            data=(f"  {i+1}     {n}",v["pattern"].get(),"Без лимита" if v["minutes"].get().replace(",",".") in ("0","0.0") else v["minutes"].get()+" мин",
+                  v["percent"].get()+"%","К улью" if self.editor.data[n]["back"] else "Нет пути","−")
             if self.queue.exists(n):
                 self.queue.item(n,text=data[0],values=data[1:])
                 self.queue.move(n,"",i)
@@ -142,9 +148,26 @@ class Gather:
             self.show(n)
             self.page.after_idle(lambda:self.queue.see(n) if self.queue.exists(n) else None)
 
-    def remove(self):
-        if self.name:
-            self.vars[self.name]["enabled"].set(False)
+    def remove_target(self,event):
+        if self.queue.identify_region(event.x,event.y)=="cell" and self.queue.identify_column(event.x)=="#5":
+            return self.queue.identify_row(event.y)
+
+    def row_action(self,event):
+        name=self.remove_target(event)
+        if name:
+            self.remove(name)
+            return "break"
+
+    def double_action(self,event):
+        if self.queue.identify_column(event.x)=="#5":
+            return "break"
+        if self.queue.identify_row(event.y):
+            self.edit()
+
+    def remove(self,name=None):
+        name=name or self.name
+        if name:
+            self.vars[name]["enabled"].set(False)
             self.arrange(self.names())
 
     def edit(self):
@@ -220,10 +243,10 @@ class Gather:
         try:p=max(0,min(100,float(v["percent"].get())))
         except ValueError:p=0
         self.gauge.create_rectangle(0,0,self.gauge.winfo_width()*p/100,4,fill=GOLD,outline="")
-        note="Сбор завершится по первому из лимитов   ·   Слот 0 отключает поливалку"
+        note="Настройки общие для всех полей   ·   0 отключает лимит минут, кругов или поливалку"
         if not self.editor.data[self.name]["route"]:note="Путь пока недоступен. Выберите другое поле."
         elif not self.editor.data[self.name]["back"]:note="Нет обратного пути. После сбора персонаж останется на поле."
-        self.warning.configure(text=note,fg=SOFT if note.startswith("Сбор") else "#ffb364")
+        self.warning.configure(text=note,fg=SOFT if note.startswith("0 ") else "#ffb364")
         c=self.preview
         c.delete("all")
         cw,ch=c.winfo_width(),c.winfo_height()

@@ -5,6 +5,31 @@ import pine
 
 
 class ReturnTests(unittest.TestCase):
+    def test_distant_pads_need_aligned_rims(self):
+        from pads import distant_row
+        f=np.zeros((1040,1280,3),np.uint8)
+        for x in (100,450):
+            f[280:300,x:x+200]=255
+            self.assertFalse(distant_row(f))
+            f[300:322,x:x+200]=(0,185,245)
+        self.assertTrue(distant_row(f))
+
+    def test_board(self):
+        shot=np.full((1040,1280,3),(10,32,55),np.uint8)
+        self.assertTrue(pine.leaderboard(shot))
+        shot[:]=(0,210,255)
+        self.assertFalse(pine.leaderboard(shot))
+
+    def test_red_shop_requires_three_landmarks(self):
+        shot=np.zeros((1040,1280,3),np.uint8)
+        shot[95:435,400:830]=(0,0,120)
+        shot[390:610,:365]=(0,210,255)
+        self.assertFalse(pine.red_shop(shot))
+        shot[80:580,890:1240]=125
+        self.assertTrue(pine.red_shop(shot))
+        shot[390:610,:365]=0
+        self.assertFalse(pine.red_shop(shot))
+
     def setUp(self):
         self.io=Mock()
         self.shot=np.random.default_rng(42).integers(256,size=(1040,1280,3),dtype=np.uint8)
@@ -52,3 +77,14 @@ class ReturnTests(unittest.TestCase):
     def test_no_move_when_honey_visible(self,hint):
         pine.sweep_back(self.io,self.cfg,lambda:self.shot,Mock())
         self.io.hold.assert_not_called()
+
+    @patch("pine.scene.predict",return_value=("road",.99))
+    def test_platform_and_fence(self,_):
+        f=np.zeros_like(self.shot)
+        self.assertFalse(pine.right_platform(f))
+        f[710:910,740:1240]=(30,200,245)
+        f[580:910,:380]=(35,140,35)
+        self.assertTrue(pine.right_platform(f))
+        self.assertFalse(pine.fence_visible(f))
+        f[180:630,50:250]=180
+        self.assertTrue(pine.fence_visible(f))

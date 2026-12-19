@@ -35,19 +35,30 @@ def claim(io, cfg, capture, report):
     scale = 28 / float(cfg["speed"])
     if not .4 <= scale <= 2:
         raise ValueError("Некорректная базовая скорость маршрута")
-    report("Жду загрузки Bee Swarm Simulator…")
+    report("Проверяю интерфейс Bee Swarm…")
     for _ in range(180):
         io.hold("", .5)
         try:
-            frame = vision.check_game(capture())
-        except RuntimeError:
+            frame = capture()
+        except RuntimeError as exc:
+            if _ == 0 or _ % 20 == 0:
+                report(f"Захват Roblox • {exc}")
+            if _ >= 12:
+                raise
+            continue
+        try:
+            frame = vision.check_game(frame)
+        except RuntimeError as exc:
+            if _ in (4, 30, 90):
+                report(f"Кадр получен • {exc}")
             continue
         if pine.hint(frame,"idle") or pine.hint(frame,"honey"):
             report("Персонаж уже у своего улья")
-            return
+            return None if preference(cfg["hive"]) == "auto" else preference(cfg["hive"])
+        report("Интерфейс Bee Swarm распознан")
         break
     else:
-        raise RuntimeError("Bee Swarm не загрузился. Проверьте вход в Roblox Player")
+        raise RuntimeError("Не вижу Honey и Pollen. Выберите английский интерфейс и обычное окно Roblox")
     io.hold("", 3)
     def shot():
         io.wait()

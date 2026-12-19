@@ -128,8 +128,52 @@ from pathlib import Path
 HUD=np.load(Path(__file__).with_name("hud.npy"))
 
 
+HONEY_LABEL=np.load(Path(__file__).with_name("labels.npz"))["honey"]
+_cached=None
+
+
+def _match(gray, label, sx, sy, left, right, top=0, bottom=118):
+    template=cv2.resize(label,None,fx=sx,fy=sy,interpolation=cv2.INTER_AREA)
+    part=gray[top:bottom,left:right]
+    if min(np.subtract(part.shape,template.shape))<0:
+        return 0,0,0
+    _,score,_,(x,y)=cv2.minMaxLoc(cv2.matchTemplate(part,template,cv2.TM_CCOEFF_NORMED))
+    h,w=template.shape
+    return score,left+x+w/2,top+y+h/2
+
+
+def _anchors(gray,sx,sy):
+    # The two labels are 300 reference pixels apart, on the same baseline.
+    p,x,y=_match(gray,HUD,sx,sy,604,758)
+    if p<.68:
+        return
+    expected=round(x-300*sx)
+    h,u,v=_match(gray,HONEY_LABEL,sx,sy,max(0,expected-64),expected+64,
+                 max(0,int(y)-25),int(y)+26)
+    if h>=.62 and abs(y-v)<=3 and abs(x-u-300*sx)<20:
+        return p+h,(x-u)/300,sy,x,y
+
+
 def check_game(f):
-    if f.shape[:2]!=(1040,1280) or cv2.matchTemplate(
-        cv2.cvtColor(f[19:63,630:699],cv2.COLOR_BGR2GRAY),HUD,cv2.TM_CCOEFF_NORMED).max()<.85:
-        raise RuntimeError("Интерфейс Bee Swarm не виден. Ввод остановлен")
-    return f
+    global _cached
+    if f.shape[:2]!=(1040,1280):
+        raise RuntimeError("Неверный размер кадра Roblox")
+    gray=cv2.cvtColor(f[:118],cv2.COLOR_BGR2GRAY)
+    p,x,y=_match(gray,HUD,1.,1.,630,699,19,63)
+    if p>=.85 and abs(x-669)<=1 and abs(y-40.5)<=1:
+        return f
+    match=_anchors(gray,*_cached) if _cached else None
+    if not match:
+        candidates=(_anchors(gray,sx,sy)
+                    for sx in (.5,.6,.7,.8,.9,1.,1.1,1.2,1.3,1.4,1.5)
+                    for sy in (.65,.8,.9,1.,1.1,1.2,1.35,1.5))
+        match=max(filter(None,candidates),default=None)
+    if not match:
+        raise RuntimeError("Не вижу Honey и Pollen. Проверьте язык и масштаб окна Roblox")
+    _,sx,sy,x,y=match
+    _cached=sx,sy
+    # Correct only the overlay. Keep world coordinates for pathing and input.
+    matrix=np.float32([[sx,0,x-669*sx],[0,sy,y-40.5*sy]])
+    out=f.copy()
+    out[:155]=cv2.warpAffine(f,matrix,(1280,155),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP)
+    return out

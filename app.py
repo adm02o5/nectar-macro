@@ -338,7 +338,7 @@ class App(tk.Tk):
                         self.session_speed = cfg["measured_speed"]
                         self.session.address.with_name("walk-speed").write_text(str(self.session_speed))
                     if slot is None:
-                        return self.events.put("Проверьте номер занятого улья и повторите запуск.")
+                        return self.events.put("У своего улья выберите его номер вместо «Авто» и нажмите «Старт».")
                     self.session.address.with_name("claimed-slot").write_text(str(slot))
                     self.events.put(("hive",slot))
                     cfg["hive"] = slot

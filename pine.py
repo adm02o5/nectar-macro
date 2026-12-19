@@ -31,8 +31,11 @@ def hint(frame,name):
 
 def empty(frame):
     # Дробь «0/» позволяет отличить пустую сумку от малого количества пыльцы.
-    mask=cv2.inRange(frame[32:52,700:723],(195,195,195),(255,255,255))
-    return cv2.matchTemplate(mask,MARKS["zero"],cv2.TM_CCOEFF_NORMED)[0,0]>.82
+    for threshold in (195,175):
+        mask=cv2.inRange(frame[29:55,698:725],(threshold,)*3,(255,)*3)
+        if cv2.matchTemplate(mask,MARKS["zero"],cv2.TM_CCOEFF_NORMED).max()>.82:
+            return True
+    return False
 
 
 def flowers(frame):

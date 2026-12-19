@@ -9,7 +9,7 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 DATA = Path(os.environ["LOCALAPPDATA"]) / "NectarMacro"
 DATA.mkdir(exist_ok=True)
 API = "https://api.github.com/repos/adm02o5/nectar-macro/releases/latest"

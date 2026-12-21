@@ -135,7 +135,7 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
         vcfg = self.dir/"vnc.conf"
         vcfg.write_text("enable_auth=false\n")
         self.launch(["wayvnc", "-C", str(vcfg), "-S", str(self.dir/"ctl"),
-                     "unix:"+str(self.address)], self.env)
+                     "--unix-socket", str(self.address)], self.env)
         self.wait_for(self.address)
         self.launch_game()
 
@@ -198,6 +198,21 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
         self.log.close()
 
 
+def wayvnc_game_socket(args):
+    """Return the local game socket from current or legacy WayVNC commands."""
+    if len(args) < 2 or Path(args[0]).name != "wayvnc":
+        return None
+    address = args[-1]
+    if address.startswith("unix:"):
+        address = address[5:]
+    elif len(args) < 3 or args[-2] not in ("-u", "--unix-socket"):
+        return None
+    path = Path(address)
+    if path.is_absolute() and path.name == "game.sock" and path.parent.name.startswith("bee-"):
+        return path
+    return None
+
+
 def linked_games():
     """Only match Sober and wayvnc launched by the same macro process."""
     games = {}
@@ -222,8 +237,8 @@ def linked_games():
             for pid in children:
                 try:
                     args=Path(f"/proc/{pid}/cmdline").read_bytes().decode().strip("\0").split("\0")
-                    if Path(args[0]).name=="wayvnc" and args[-1].startswith("unix:"):
-                        games[Path(args[-1][5:])] = cols[0]
+                    if (address := wayvnc_game_socket(args)) is not None:
+                        games[address] = cols[0]
                 except (OSError,UnicodeError):
                     continue
     except (OSError,subprocess.SubprocessError):

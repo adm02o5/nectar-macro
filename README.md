@@ -30,7 +30,7 @@
 
 ## Установка
 
-Нужны **Arch Linux или CachyOS**, KDE Plasma Wayland и Sober через Flatpak.
+Нужны **Arch Linux или CachyOS**, KDE Plasma Wayland и Sober через Flatpak. Ниже команды для Arch/CachyOS. Для остальных систем смотри [10 установочных профилей Linux](packaging/README.md).
 
 ```bash
 sudo pacman -S --needed git flatpak sway wayvnc tigervnc grim python tk xorg-xwayland python-evdev python-opencv python-numpy tesseract tesseract-data-eng

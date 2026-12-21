@@ -44,7 +44,8 @@ class TestMacro(unittest.TestCase):
             stub("vision.capture")
             stub("vision.check_game")
             stub("vision.read_or_pause",return_value=(None,0))
-            stub("pine.empty",side_effect=[True,True,False,True,True])
+            # Initial check, gauge, three fresh checks before each Reset.
+            stub("pine.empty",side_effect=[True]*5+[False]+[True]*5)
             stub("pine.at_hive",return_value=True)
             stub("route")
             stub("navigation.pickup",return_value=True)

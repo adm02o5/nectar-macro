@@ -12,6 +12,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from tkinter import ttk, messagebox, filedialog
 from contextlib import ExitStack
 from pathlib import Path
@@ -26,14 +27,14 @@ from plans import validate
 from isolated import Remote, Session, existing_session
 import vision
 import startup
-from tasks.routes import PATTERNS
 
 ROOT = main.ROOT
 CONFIG = DATA / "config.json"
+PROJECT_URL = "https://github.com/adm02o5/nectar-macro"
 from gather_panel import Gather
 from guide import Guide
 from onboarding import Tour
-from theme import BLUE, BG, PANEL, INK, SOFT, GOLD, MINT, PURPLE, style, button, brand, underline
+from theme import BG, PANEL, INK, SOFT, GOLD, LINE, GREEN, ERROR, style, action, brand, card, text
 
 
 class App(tk.Tk):
@@ -44,6 +45,7 @@ class App(tk.Tk):
         self.minsize(960, 744)
         self.cfg = json.loads((CONFIG if CONFIG.exists() else ROOT / "config.default.json").read_text(encoding="utf-8"))
         self.session = None
+        self.shutdown_pending = False
         self.io = None
         self.running_quests = False
         self.busy = self.closing = False
@@ -55,121 +57,183 @@ class App(tk.Tk):
         self.ready = tk.BooleanVar(value=self.cfg["calibrated"])
         style(self)
         self.geometry("1104x804")
-        def row(color=PANEL):
-            box = tk.Frame(self, bg=color, padx=8, pady=4)
-            box.pack(fill="x", padx=16, pady=4)
-            return box
-
-        top = row(BG)
-        brand(top)
-        button(top,"Сохранить",self.save).pack_configure(side="right",padx=0)
-        self.plan_btn=button(top,"Проверить план",lambda:self.editor.preview())
-        self.plan_btn.pack_configure(side="right")
         self.claimed = None
         self.session_speed = None
         self.join_pending = False
         self.slot_label = tk.StringVar()
         choice = self.cfg.get("hive", 2)
-        self.fields["hive"]=tk.StringVar(value="Авто" if choice=="auto" else str(choice))
-        tabs=ttk.Notebook(self,height=416)
-        tabs.pack(fill="both",expand=True,padx=16,pady=4)
-        self.editor=Editor(tabs,self.cfg)
-        form=tk.Frame(tabs,bg=PANEL,padx=16,pady=16)
+        self.fields["hive"] = tk.StringVar(value="Авто" if choice == "auto" else str(choice))
+
+        header = tk.Frame(self,bg=BG)
+        header.pack(fill="x",padx=16,pady=(12,10))
+        brand(header)
+        action(header,"Сохранить",self.save).pack(side="right")
+        self.plan_btn = action(header,"Проверить план",lambda:self.editor.preview())
+        self.plan_btn.pack(side="right",padx=6)
+
+        command = card(self,pad=6)
+        command.pack(fill="x",padx=16,pady=(0,8))
+        self.start_btn = action(command,"Старт",lambda:self.start(False),primary=True)
+        self.start_btn.pack(side="left",padx=(0,6))
+        self.quest_btn = action(command,"Выполнять квесты",self.start_quests)
+        self.quest_btn.pack(side="left",padx=(0,12))
+        tk.Frame(command,bg=LINE,width=1).pack(side="left",fill="y",padx=(0,12))
+        action(command,"Пауза  ·  F2",self.pause).pack(side="left",padx=(0,6))
+        action(command,"Стоп  ·  F3",self.stop,danger=True).pack(side="left")
+        keys = tk.Frame(command,bg=PANEL)
+        keys.pack(side="right",padx=(10,4))
+        text(keys,"Горячие клавиши",size=8).pack(anchor="e")
+        text(keys,"F1  Продолжить    F2  Пауза    F3  Стоп",size=9,fg=INK).pack(anchor="e")
+
+        tabs = self.tabs = ttk.Notebook(self,height=404)
+        # Pack fixed-height live information first, so it cannot be pushed off-screen.
+        self._log_console().pack(side="bottom",fill="x",padx=16,pady=(0,12))
+        monitor = card(self,pad=7)
+        monitor.pack(side="bottom",fill="x",padx=16,pady=(6,6))
+        tabs.pack(fill="both",expand=True,padx=16)
+        self.editor = Editor(tabs,self.cfg)
+        form = tk.Frame(tabs,bg=BG,pady=8)
         tabs.add(form,text="Система")
-        self.quests=quest_panel.Panel(self,tabs)
+        self.quests = quest_panel.Panel(self,tabs)
         self.live = Live(self,tabs)
-        self.gather=Gather(self,tabs)
+        self.gather = Gather(self,tabs)
         for i,title in enumerate(["Сбор","Статус","Поля","Квесты и ИИ","События","Мобы","Диспенсеры","Бустеры","Кашпо","Система"]):
             tabs.tab(i,text=title)
-        self.guide=Guide(self,tabs)
-        button(top,"Обучение",lambda:tabs.select(self.guide.page)).pack_configure(side="right")
+        self.guide = Guide(self,tabs)
+        action(header,"Обучение",lambda:tabs.select(self.guide.page)).pack(side="right")
         tabs.select(self.gather.page)
-        underline(tabs)
-        form.columnconfigure(1, weight=1)
-        devices = ["Windows"]
-        self.cfg["keyboard"] = "Windows"
-        for i, (key, label) in enumerate([
-            ("keyboard", "Клавиатура"), 
-            ("bar", "Шкала · x, y, ширина, высота")]):
-            tk.Label(form, text=label, bg=PANEL, fg=SOFT).grid(row=i, column=0, sticky="w", padx=(0, 18))
-            value = self.cfg[key]
-            var = self.fields[key] = tk.StringVar(value=", ".join(map(str, value)) if key == "bar" else value)
-            if key in ("keyboard", "pattern"):
-                widget = ttk.Combobox(form, textvariable=var, values=devices if key == "keyboard" else list(PATTERNS),
-                                      state="readonly")
-            else:
-                widget = tk.Entry(form, textvariable=var, bg=BG, fg=INK, insertbackground=GOLD, relief="flat")
-            widget.grid(row=i, column=1, sticky="ew", pady=3, ipady=3)
-        saved=self.cfg.get("performance","Auto")
-        self.profile=tk.StringVar(value=saved if saved in performance.MODES else "Auto")
-        self.auto_profile="Lite"
-        self.preview_delay=.8
-        self.machine=tk.StringVar(value="Проверяю скорость обработки кадров…")
-        tk.Label(form,text="Nectar AI",bg=PANEL,fg=INK).grid(row=2,column=0,sticky="w")
-        ttk.Combobox(form,textvariable=self.profile,values=performance.MODES,state="readonly",
-                     width=18).grid(row=2,column=1,sticky="w",pady=8)
-        tk.Label(form,textvariable=self.machine,bg=PANEL,fg=SOFT,justify="left",
-                 wraplength=800).grid(row=3,column=0,columnspan=2,sticky="w",pady=4)
+        self._system(form)
+        self._monitor(monitor)
         threading.Thread(target=self.measure,daemon=True).start()
-        tk.Checkbutton(form, text="Маршрут и распознавание проверены", variable=self.ready,
-                       bg=PANEL, fg=INK, selectcolor=BG, activebackground=PANEL,
-                       activeforeground=GOLD).grid(row=6, column=1, sticky="w")
-        tk.Label(form,text="Ульи считаются слева направо, если смотреть на соты. В режиме «Авто» первым проверяется № 4.\nМаршрут Pine Tree проверен от № 2. Для остальных ульев время рассчитано приблизительно.",
-                 justify="left",bg=PANEL,fg=SOFT).grid(row=7,column=0,columnspan=2,sticky="w",pady=12)
-        self.background = tk.BooleanVar(value=self.cfg.get("background",False))
-        tk.Checkbutton(form,text="Фоновый режим Windows 11 • экспериментальный",
-                       variable=self.background,command=lambda:self.hide_game.set(False) if not self.background.get() else None,bg=PANEL,fg=INK,selectcolor=BG,
-                       activebackground=PANEL,activeforeground=GOLD).grid(row=4,column=0,columnspan=2,sticky="w")
-        self.hide_game=tk.BooleanVar(value=self.cfg.get("hide_game",False))
-        tk.Checkbutton(form,text="Скрыть Roblox • включает фон, Стоп возвращает окно",
-                       variable=self.hide_game,command=lambda:self.background.set(True) if self.hide_game.get() else None,
-                       bg=PANEL,fg=INK,selectcolor=BG,activebackground=PANEL,
-                       activeforeground=GOLD).grid(row=5,column=0,columnspan=2,sticky="w")
-        tools=tk.Frame(form,bg=PANEL)
-        tools.grid(row=8,column=0,columnspan=2,sticky="w",pady=8)
-        self.inspect = button(tools, "Проверить шкалу", lambda: self.start(True))
-        self.template = button(tools, "Шаблон Make Honey…", self.choose)
-        meter=row()
-        tk.Label(meter,text="Статус",bg=PANEL,fg=SOFT).pack(side="left")
-        tk.Label(meter,textvariable=self.status,bg=PANEL,fg=INK,width=22,anchor="w").pack(side="left",padx=12)
-        tk.Label(meter,text="Рюкзак",bg=PANEL,fg=SOFT).pack(side="left")
-        tk.Label(meter,textvariable=self.percent,bg=PANEL,fg=INK,width=8).pack(side="right")
-        self.bar=ttk.Progressbar(meter,maximum=100)
-        self.bar.pack(fill="x",padx=12,pady=5)
-        actions=row(BG)
-        self.start_btn=button(actions,"   Старт   ",lambda:self.start(False),GOLD)
-        self.quest_btn=button(actions,"Выполнять квесты",self.start_quests)
-        button(actions,"Пауза   F2",self.pause)
-        button(actions,"Стоп   F3",self.stop)
-        tk.Label(actions,text="F1  Продолжить",bg=BG,fg=SOFT).pack(side="left",padx=6)
-        self.view_btn=button(actions,"Просмотр игры",lambda:tabs.select(self.live.page))
-        for control in actions.winfo_children():
-            if isinstance(control, tk.Button): control.configure(padx=8)
-        self.view_btn.pack_configure(side="right",padx=0)
-        self.log=tk.Text(self,height=2,bg=PANEL,fg=SOFT,relief="flat",padx=8,pady=4,
-                         state="disabled",wrap="word",font="Inter 9")
-        self.log.pack(padx=16,pady=(0,8),fill="x")
-        self.session = existing_session()
-        if self.session:
-            speed_file = self.session.address.with_name("walk-speed")
-            if speed_file.is_file():
-                try:
-                    value=float(speed_file.read_text(encoding="utf-8"))
-                    if 14<=value<=60:
-                        self.session_speed=value
-                except (ValueError,OSError):
-                    pass
-            marker = self.session.address.with_name("claimed-slot")
-            if marker.is_file() and marker.read_text(encoding="utf-8").strip() in list("123456"):
-                self.claimed = int(marker.read_text(encoding="utf-8"))
-                self.slot_label.set(f"  Сейчас №{self.claimed}")
-            self.write("Подключено к текущей игре. Оставьте первое окно приложения открытым.")
-        else:
-            self.write("Фон • не сворачивайте окно Roblox" if self.background.get() else "После «Старт» оставьте Roblox активным. После смены окна вернитесь в игру и нажмите F1.")
+        self.write("Фон • не сворачивайте окно Roblox" if self.background.get() else "После «Старт» оставьте Roblox активным. После смены окна вернитесь в игру и нажмите F1.")
         self.write(f"Windows {VERSION} • {status}")
         self.tour=Tour(self,tabs)
         self.protocol("WM_DELETE_WINDOW", self.exit_app)
-        self.after(80, self.poll)
+        self._poll_id = self.after(80,self.poll)
+
+    def destroy(self):
+        if (poll := getattr(self,"_poll_id",None)) is not None:
+            self.after_cancel(poll)
+            self._poll_id = None
+        if (live := getattr(self,"live",None)) is not None:
+            live.stop_polling()
+        super().destroy()
+
+    def _system(self, form):
+        form.columnconfigure((0,1),weight=1,uniform="settings")
+        text(form,"Настройки",size=19,bold=True,fg=INK).grid(row=0,column=0,columnspan=2,sticky="w",padx=2)
+        text(form,"Распознавание, калибровка и управление макросом.").grid(
+            row=1,column=0,columnspan=2,sticky="w",padx=2,pady=(2,8))
+
+        profile = card(form,pad=12)
+        profile.grid(row=2,column=0,sticky="nsew",padx=(0,6))
+        text(profile,"Производительность",size=12,bold=True,fg=INK).pack(anchor="w")
+        saved = self.cfg.get("performance","Auto")
+        self.profile = tk.StringVar(value=saved if saved in performance.MODES else "Auto")
+        self.auto_profile = "Lite"
+        self.preview_delay = .8
+        self.machine = tk.StringVar(value="Проверяю скорость обработки кадров…")
+        self.profile_picker = ttk.Combobox(profile,textvariable=self.profile,values=performance.MODES,
+                                          state="readonly",width=16,style="Compact.TCombobox")
+        text(profile,"Частота распознавания и предпросмотра").pack(anchor="w",pady=(8,4))
+        self.profile_picker.pack(anchor="w")
+        description = text(profile,variable=self.machine,wraplength=350)
+        description.pack(fill="x",pady=(8,0))
+        profile.bind("<Configure>",lambda e:description.configure(wraplength=max(160,e.width-26)))
+
+        calibration = card(form,pad=12)
+        calibration.grid(row=2,column=1,sticky="nsew",padx=(6,0))
+        text(calibration,"Калибровка",size=12,bold=True,fg=INK).pack(anchor="w")
+        self.fields["bar"] = tk.StringVar(value=", ".join(map(str,self.cfg["bar"])))
+        text(calibration,"Шкала рюкзака · x, y, ширина, высота").pack(anchor="w",pady=(8,4))
+        ttk.Entry(calibration,textvariable=self.fields["bar"],width=25,style="Compact.TEntry").pack(fill="x")
+        tk.Checkbutton(calibration,text="Маршрут и распознавание проверены",variable=self.ready,
+                       bg=PANEL,fg=INK,selectcolor=BG,activebackground=PANEL,
+                       activeforeground=GOLD).pack(anchor="w",pady=5)
+        tools = tk.Frame(calibration,bg=PANEL)
+        tools.pack(fill="x")
+        self.inspect = action(tools,"Проверить шкалу",lambda:self.start(True))
+        self.inspect.pack(side="left",padx=(0,6))
+        self.template = action(tools,"Шаблон Make Honey…",self.choose)
+        self.template.pack(side="left")
+
+        keyboard = card(form,pad=12)
+        keyboard.grid(row=3,column=0,sticky="nsew",padx=(0,6),pady=(8,0))
+        text(keyboard,"Режим Roblox",size=12,bold=True,fg=INK).pack(anchor="w")
+        self.background = tk.BooleanVar(value=self.cfg.get("background",False))
+        self.hide_game = tk.BooleanVar(value=self.cfg.get("hide_game",False))
+        tk.Checkbutton(keyboard,text="Фоновый режим Windows 11 (экспериментальный)",
+                       variable=self.background,command=lambda:self.hide_game.set(False) if not self.background.get() else None,
+                       bg=PANEL,fg=INK,selectcolor=BG,activebackground=PANEL,activeforeground=GOLD).pack(anchor="w")
+        tk.Checkbutton(keyboard,text="Скрыть Roblox до остановки",
+                       variable=self.hide_game,command=lambda:self.background.set(True) if self.hide_game.get() else None,
+                       bg=PANEL,fg=INK,selectcolor=BG,activebackground=PANEL,activeforeground=GOLD).pack(anchor="w")
+        project = card(form,pad=12)
+        project.grid(row=3,column=1,sticky="nsew",padx=(6,0),pady=(8,0))
+        project_info = tk.Frame(project,bg=PANEL)
+        project_info.pack(side="left",fill="x",expand=True)
+        text(project_info,"О проекте",size=12,bold=True,fg=INK).pack(anchor="w")
+        text(project_info,"adm02o5/nectar-macro",size=9).pack(anchor="w",pady=(4,0))
+        self.github_btn = action(project,"Открыть GitHub ↗",self._open_project)
+        self.github_btn.pack(side="right",padx=(8,0))
+
+        self.hive_note = text(form,"Ульи считаются слева направо, если смотреть на соты. В режиме «Авто» первым проверяется № 4.",size=9)
+        self.hive_note.grid(row=4,column=0,columnspan=2,sticky="w",padx=2,pady=(8,0))
+
+    def _open_project(self):
+        try:
+            if webbrowser.open(PROJECT_URL,new=2):
+                return
+        except (webbrowser.Error,OSError):
+            pass
+        messagebox.showinfo("GitHub",PROJECT_URL,parent=self)
+
+    def _monitor(self, parent):
+        parent.columnconfigure(1,weight=1)
+        run = tk.Frame(parent,bg=PANEL)
+        run.grid(row=0,column=0,sticky="w",padx=(0,16))
+        text(run,"Состояние макроса",size=8).pack(anchor="w")
+        state = text(run,variable=self.status,size=10,bold=True,fg=INK,width=20)
+        state.pack(anchor="w")
+        def paint_state(*_):
+            value = self.status.get()
+            state.configure(fg=GREEN if value in ("Работает","Выполняю квесты") else
+                            ERROR if value == "Остановка" else GOLD if value == "Ожидание F1" else INK)
+        self.status.trace_add("write",paint_state)
+
+        bag = tk.Frame(parent,bg=PANEL)
+        bag.grid(row=0,column=1,sticky="ew",padx=(0,16))
+        values = tk.Frame(bag,bg=PANEL)
+        values.pack(fill="x")
+        text(values,"Рюкзак",size=8).pack(side="left")
+        text(values,variable=self.percent,size=9,bold=True,fg=INK).pack(side="right")
+        self.bar = ttk.Progressbar(bag,maximum=100)
+        self.bar.pack(fill="x",pady=(4,0))
+
+        game = tk.Frame(parent,bg=PANEL)
+        game.grid(row=0,column=2,sticky="e")
+        feed = tk.Frame(game,bg=PANEL)
+        feed.pack(side="left",padx=(0,10))
+        text(feed,"Игровой экран",size=8).pack(anchor="w")
+        text(feed,variable=self.live.note,size=9,fg=INK,width=25).pack(anchor="w")
+        self.view_btn = action(game,"Просмотр игры",lambda:self.tabs.select(self.live.page))
+        self.view_btn.pack(side="left",padx=(0,6))
+
+    def _log_console(self):
+        box = card(self,pad=6)
+        caption = tk.Frame(box,bg=PANEL)
+        caption.pack(fill="x",padx=4,pady=(0,4))
+        text(caption,"Журнал сеанса",size=9,bold=True,fg=INK).pack(side="left")
+        text(caption,"Новые события внизу",size=8).pack(side="right")
+        self.log = tk.Text(box,height=2,bg=BG,fg=INK,relief="flat",padx=8,pady=4,
+                           state="disabled",wrap="word",font="Inter 9")
+        scroll = ttk.Scrollbar(box,command=self.log.yview)
+        scroll.pack(side="right",fill="y")
+        self.log.configure(yscrollcommand=scroll.set)
+        self.log.pack(fill="x")
+        self.log.tag_configure("time",foreground=SOFT)
+        self.log.tag_configure("error",foreground=ERROR)
+        return box
 
     def write(self, text):
         if text.startswith(("Не удалось прочитать рюкзак","Ошибка • Рюкзак","Старт •")):
@@ -182,15 +246,17 @@ class App(tk.Tk):
         if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
                             "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди")):
             try:
-                trace = DATA / "route.log"
+                trace = ROOT / "route.log"
                 if trace.exists() and trace.stat().st_size > 256000:
-                    trace.replace(DATA / "route.previous.log")
+                    trace.replace(ROOT / "route.previous.log")
                 with trace.open("a", encoding="utf-8") as out:
                     print(time.strftime("%Y-%m-%d %H:%M:%S"), text, file=out)
             except OSError:
                 pass  # Diagnostics must not interrupt the stop button.
         self.log.configure(state="normal")
-        self.log.insert("end", time.strftime("%H:%M:%S   ") + text + "\n")
+        self.log.insert("end",time.strftime("%H:%M:%S   "),"time")
+        tag = "error" if text.startswith(("Ошибка","Не удалось","Нет движения")) else ()
+        self.log.insert("end",text+"\n",tag)
         if int(self.log.index("end").split(".")[0]) > 300:
             self.log.delete("1.0", "2.0")
         self.log.see("end")
@@ -244,9 +310,17 @@ class App(tk.Tk):
             return self.write("Проверка доступна после запуска игры кнопкой «Старт».")
         if self.busy:
             return
+        if inspect == "quest-new" and not self.quests.status()[0]:
+            return
         cfg = self.save()
         if not cfg:
             return
+        if inspect == "quest-new":
+            # For this operation only. Never drive the canned approach from the wrong hive.
+            raw = cfg["npc_routes"].get(cfg["npc"],"")
+            cfg = {**cfg,"npc_path":quest_panel.built_in_path(cfg["npc"],raw,self.claimed,self.join_pending)}
+        if inspect in ("quest-new","talk"):
+            cfg = {**cfg,"hive":None if self.join_pending else self.claimed}
         # Override only this run. Keep the saved Start preference untouched.
         if quest_run:
             cfg = {**cfg, "quest_mode": True}
@@ -270,10 +344,12 @@ class App(tk.Tk):
         self.busy = True
         self.percent.set("—")
         self.bar["value"] = 0
-        for b in (self.start_btn, self.quest_btn, self.quests.run_button, self.inspect, self.template):
+        for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
             b.configure(state="disabled")
+        self.quests.refresh_actions()
         self.status.set("Проверка" if inspect else "Подготовка")
-        self.write("Чтение журнала" if inspect=="scan" else "Проверка NPC" if inspect=="talk" else "Через 4 с сохранится screen.png." if inspect else "Старт • F2 пауза, F3 стоп")
+        message = {"scan":"Чтение журнала","talk":"Проверка NPC","quest-new":"Проверка диалога с "+cfg["npc"]}
+        self.write(message.get(inspect,"Через 4 с сохранится screen.png." if inspect else "Старт • F2 пауза, F3 стоп"))
         if self.running_quests:
             self.write("Квесты • проверю журнал и выберу цель на полях из очереди.")
         threading.Thread(target=self.worker, args=(cfg, inspect), daemon=True).start()
@@ -355,6 +431,7 @@ class App(tk.Tk):
                     self.session.address.with_name("claimed-slot").write_text(str(slot))
                     self.events.put(("hive",slot))
                     cfg["hive"] = slot
+                    cfg["_fresh_claim"] = cfg.pop("_just_claimed",False)
                     self.join_pending = False
                 io.hold("", 1)
                 def frame():
@@ -362,8 +439,10 @@ class App(tk.Tk):
                     return vision.check_game(vision.capture("",self.session.env))
                 if inspect=="scan":
                     quests.scan(io,frame,self.events.put)
-                elif inspect=="talk":
+                elif inspect in ("talk","quest-new"):
                     quests.visit(io,cfg,frame,self.events.put)
+                    if inspect=="quest-new" and not self.cancel.is_set():
+                        self.events.put("Сверьте журнал: выдача нового квеста автоматически не подтверждается.")
                 else:
                     main.run(io, cfg, honey, self.events.put, self.session.env)
         except Exception as exc:
@@ -394,6 +473,7 @@ class App(tk.Tk):
         self.stop()
 
     def poll(self):
+        self._poll_id = None
         while not self.events.empty():
             item = self.events.get()
             if isinstance(item,tuple) and item[0]=="profile":
@@ -409,19 +489,22 @@ class App(tk.Tk):
                 self.quests.reload()
                 self.busy = False
                 self.status.set("Готов к запуску")
-                for b in (self.start_btn, self.quest_btn, self.quests.run_button, self.inspect, self.template):
+                for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
                     b.configure(state="normal")
             else:
                 self.write(item)
         io = self.io
         if io:
-            self.status.set("Остановка" if io.done else ("Выполняю квесты" if self.running_quests else "Работает") if io.active.is_set() else "Ожидание F1")
+            state = "Остановка" if io.done else ("Выполняю квесты" if self.running_quests else "Работает") if io.active.is_set() else "Ожидание F1"
+            if self.status.get() != state:
+                self.status.set(state)
+        self.quests.refresh_actions()
         if self.closing and not self.busy:
             if self.session:
                 self.session.close()
             self.destroy()
         else:
-            self.after(80, self.poll)
+            self._poll_id = self.after(80,self.poll)
 
 
 def run():
@@ -430,6 +513,10 @@ def run():
         try:
             a = App()
             a.update()
+            assert a.quests and a.gather and a.live
+            assert quest_panel.load_portrait(a,"Black Bear") is not None
+            assert quests.black_route(6)[1]==["D",1.68]
+            assert a.hide_game.get() is not None
             a.tour.begin()
             a.update()
             import background

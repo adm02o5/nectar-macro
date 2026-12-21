@@ -115,3 +115,28 @@ def pickup(io,frame,name,report):
         raise RuntimeError(f"В уведомлениях {actual}, ожидалось {name}. Остановка")
     report(("Поле подтверждено • " if actual else "Название не подтверждено • ") + name)
     return bool(actual)
+
+
+def dandelion_landmarks(frame):
+    """Front meadow seen from the default camera, looking at the hive row."""
+    import pads
+    if not pine.field_fence(frame) or not pads.distant_row(frame):
+        return False
+    # White blooms with yellow centres embedded in turf on either side.
+    crop=frame[350:865]
+    hsv=cv2.cvtColor(crop,cv2.COLOR_BGR2HSV)
+    turf=cv2.inRange(hsv,(35,63,42),(91,255,255))
+    yellow=cv2.inRange(hsv,(14,75,80),(36,255,255))
+    petals=cv2.inRange(hsv,(0,0,91),(180,58,255))
+    heads=0
+    for x,y,w,h,area in cv2.connectedComponentsWithStats(yellow)[2][1:]:
+        if not (3<=w<=28 and 2<=h<=19 and area>5 and 22<x<1240 and 22<y<470):
+            continue
+        if 430<x<810: continue
+        margin=max(18,int(w*1.7))
+        if x<margin or y<margin: continue
+        box=np.s_[y-margin:y+h+margin,x-margin:x+w+margin]
+        if petals[box].mean()>45 and turf[box].mean()>65:
+            heads+=1
+            if heads>=3:return True
+    return False

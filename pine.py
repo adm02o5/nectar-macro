@@ -38,6 +38,15 @@ def empty(frame):
     return False
 
 
+def require_empty(io,frame):
+    """A missing HUD and a partially filled backpack both forbid Reset."""
+    for index in range(3):
+        if index:
+            io.hold("",.25)
+        if not empty(frame()):
+            raise RuntimeError("Пустой рюкзак не подтверждён. Reset отменён")
+
+
 def flowers(frame):
     hsv=cv2.cvtColor(frame[330:920],cv2.COLOR_BGR2HSV)
     blue=cv2.inRange(hsv,(105,114,115),(132,255,255))
@@ -52,6 +61,9 @@ def to_field(io,cfg,frame,report):
         route(io,cfg,first)
         return
     cannon(io,cfg,frame,report)
+    probe = cfg.get("_landing_probe")
+    if probe is not None:
+        probe.before_flight(cfg.get("hive"))
     route(io,cfg,FLIGHT)
     io.hold("",.35)
     from navigation import visible
@@ -59,7 +71,11 @@ def to_field(io,cfg,frame,report):
     kind,score=scene.predict(landing)
     if kind=="pine" and score>.85:
         report("Nectar AI • похоже на Pine Tree, проверяю цветы")
-    if not flowers(landing) and not visible(landing,NAME):
+    has_flowers = flowers(landing)
+    accepted = has_flowers or visible(landing,NAME)
+    if probe is not None:
+        probe.landing(landing, (kind,score), has_flowers, bool(accepted))
+    if not accepted:
         raise RuntimeError("После посадки не вижу синих цветов. Сбор остановлен")
     report("Вижу синие цветы • сбор")
 
@@ -67,7 +83,7 @@ def to_field(io,cfg,frame,report):
 def cannon(io,cfg,frame,report):
     for attempt in range(2):
         if attempt:
-            if not empty(frame()):break
+            require_empty(io,frame)
             report("Повторный заход к пушке")
             route(io,cfg,cfg["reset"])
             io.hold("",1)
@@ -151,10 +167,16 @@ def approach_pads(io,cfg,frame,report,allow_detour=True):
     io.hold("W",.86*scale)
     io.hold("",.45)
     seen=False
+    retreated=False
     for _ in range(26):
         shot=frame()
         if hint(shot,"honey") or hint(shot,"idle"):
             return
+        if hive_gap(shot):
+            if retreat_gap(io,frame,report):
+                return
+            retreated=True
+            break
         if distant_row(shot):
             report("Вижу дальний ряд • подхожу к ульям")
             io.hold("W",.38*scale)
@@ -182,8 +204,9 @@ def approach_pads(io,cfg,frame,report,allow_detour=True):
             seen=seen or (y is not None and y>435)
             io.hold("W",.18*scale)
         io.hold("",.22)
-    report("Ищу площадки при отходе от стены")
-    for _ in range(7):
+    if not retreated:
+        report("Ищу площадки при отходе от стены")
+    for _ in range(0 if retreated else 7):
         io.hold("S",.18*scale)
         io.hold("",.22)
         shot=frame()
@@ -191,16 +214,111 @@ def approach_pads(io,cfg,frame,report,allow_detour=True):
         kind,score=scene.predict(shot)
         if hint(shot,"honey") or hint(shot,"idle") or (y is not None and 465<y<740 and not (kind=="road" and score>.85)):
             return
+    # Keep a confirmed landmark even if a companion covers the last frame.
+    landmarks={}
+    all_detectors=(("blue_end",blue_end),("field_fence",field_fence),("red_field",red_field),
+                   ("red_shop",red_shop),("right_platform",right_platform))
+    detectors=all_detectors if allow_detour else all_detectors[:1]
+    samples=[]
+    for index in range(1,4):
+        io.hold("",.30)
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            return
+        y=row(shot)
+        kind,score=scene.predict(shot)
+        if y is not None and 465<y<740 and not (kind=="road" and score>.85):
+            return
+        samples.append((shot,kind,score,y))
+        for name,detect in detectors:
+            if detect(shot):
+                landmarks.setdefault(name,[]).append((index,shot))
+                break
+        if distant_row(shot) and allow_detour:
+            report("Вижу дальний ряд после отхода • повторяю подход")
+            return approach_pads(io,cfg,frame,report,False)
+    selected, consensus = len(samples), "последний кадр"
+    for label,frames in landmarks.items():
+        if len(frames)>=2:
+            selected,shot=frames[-1]
+            consensus=f"{label}:{len(frames)}/3"
+            break
+    budget = "обход доступен" if allow_detour else "обход исчерпан"
+    eligible = ",".join(name for name,_ in detectors)
+    observed = []
+    decision = "без подтверждённого обхода"
+    for index,(sample,sample_kind,sample_score,sample_y) in enumerate(samples,1):
+        hits = [name for name,detect in all_detectors if detect(sample)]
+        pad = str(round(sample_y)) if sample_y is not None else "нет"
+        observed.append(f"{index}:{sample_kind}:{sample_score:.0%}:{pad}:{','.join(hits) or 'нет'}")
+        if index == selected:
+            decision = next((name for name,_ in detectors if name in hits), decision)
+    report(f"Ищу ориентиры • {budget}, допустимы: {eligible}, кадры: {'; '.join(observed)}"
+           f" • выбран кадр {selected} ({consensus}), кандидат: {decision}")
+    # A spent detour plus failed gap retreat can leave two consistent distant
+    # pads followed by a road veto. Distant pads permit only passive rechecks,
+    # never an approach, another detour, or overriding the latest road veto.
+    if (not allow_detour and retreated and not landmarks and
+            recapture_spent_gap_row(frame,samples)):
+        report("Площадки повторно подтверждены без движения • продолжаю поиск")
+        return
+    if allow_detour and not landmarks:
+        from red_ledge import confirmed_side
+        if confirmed_side([sample[0] for sample in samples]):
+            report("Красная база • подтверждён боковой край выступа [red_ledge]")
+            return bypass_shop(io,cfg,frame,report)
     return detour(io,cfg,frame,report,shot,allow_detour)
+
+
+def recapture_spent_gap_row(frame,samples):
+    from pads import matching_pose, near_pose, row, same_distant_pair
+    if len(samples)!=3:
+        return False
+    previous=[s[0] for s in samples]
+    # Captures must be separate reads, with two non-vetoed distant views and a
+    # fresh terminal contradiction before spending the remaining two reads.
+    road=lambda kind,score: kind=="road" and score>.85
+    if (len({id(f) for f in previous})!=3 or
+            any(road(s[1],s[2]) for s in samples[:2]) or
+            not road(samples[2][1],samples[2][2]) or
+            not same_distant_pair(*previous[:2])):
+        return False
+    old_y=None
+    old_pose=[]
+    for _ in range(2):
+        current=frame()
+        if any(current is earlier for earlier in previous):
+            return False
+        previous.append(current)
+        y=row(current)
+        kind,score=scene.predict(current)
+        if y is None or not 465<y<740 or road(kind,score):
+            return False
+        pose=near_pose(current,y)
+        if not pose:
+            return False
+        if old_y is not None and (abs(y-old_y)>9 or
+                not any(matching_pose(a,b) for a in old_pose for b in pose)):
+            return False
+        old_y,old_pose=y,pose
+    return True
 
 
 def detour(io,cfg,frame,report,shot,allow_detour=True):
     if blue_end(shot):
-        report("Крайний синий улей слева • выхожу к ряду")
+        report("Ищу выход • Крайний синий улей слева • выхожу к ряду [blue_end]")
         io.hold("S",.63)
         return
+    if allow_detour and field_fence(shot):
+        report("Ищу выход • Вижу белую ограду на поле • перехожу к ульям [field_fence]")
+        route(io,cfg,steps("D/.47 W/.57 W+SPACE/.15 W/1.1 W+SPACE/.15 W/.78"))
+        io.hold("",.35)
+        check=frame()
+        if hint(check,"idle") or hint(check,"honey"):
+            return
+        return approach_pads(io,cfg,frame,report,False)
     if allow_detour and red_field(shot):
-        report("Красное поле у стены • иду влево к ульям")
+        report("Ищу выход • Красное поле у стены • иду влево к ульям [red_field]")
         route(io,cfg,steps("A+SPACE/.15 A/2.1 A+SPACE/.15 A/2.0"))
         io.hold("",.4)
         shot=frame()
@@ -209,11 +327,10 @@ def detour(io,cfg,frame,report,shot,allow_detour=True):
         if not red_shop(shot) and not right_platform(shot):
             return approach_pads(io,cfg,frame,report,False)
     if allow_detour and red_shop(shot):
-        report("Красная постройка • обхожу слева к ульям")
-        route(io,cfg,steps("A+SPACE/.15 A/2.5 W+SPACE/.15 W/1.1"))
-        return approach_pads(io,cfg,frame,report,False)
+        report("Ищу выход • Красная постройка • обхожу слева к ульям [red_shop]")
+        return bypass_shop(io,cfg,frame,report)
     if allow_detour and right_platform(shot):
-        report("Жёлтая площадка справа • обхожу ограду")
+        report("Ищу выход • Жёлтая площадка справа • обхожу ограду [right_platform]")
         io.hold("A",2.1)
         io.hold("",.25)
         if not fence_visible(frame()):
@@ -230,6 +347,12 @@ def detour(io,cfg,frame,report,shot,allow_detour=True):
                 return
         return approach_pads(io,cfg,frame,report,False)
     raise RuntimeError("Не вижу ряд площадок. Сохраняю пыльцу")
+
+
+def bypass_shop(io,cfg,frame,report):
+    # Reuse the existing left passage. Never spend the detour twice.
+    route(io,cfg,steps("A+SPACE/.15 A/2.5 W+SPACE/.15 W/1.1"))
+    return approach_pads(io,cfg,frame,report,False)
 
 
 def blue_end(shot):
@@ -272,6 +395,14 @@ def red_shop(shot):
     gate=cv2.inRange(hsv[80:580,890:1240],(0,0,65),(180,38,235))
     wall=cv2.inRange(hsv[90:610,975:],(170,120,65),(180,255,255))
     sign=cv2.inRange(hsv[160:325,490:650],(0,125,55),(9,255,255))
+    # From the side the sign disappears. The wall is above a grey ledge
+    # and the yellow floor extends to the bottom left of the frame.
+    h,s,v=cv2.split(hsv[90:365,995:])
+    side=((h<9)|(h>170))&(s>120)&(v>55)
+    ledge=cv2.inRange(hsv[550:840,1080:],(0,0,65),(180,50,235))
+    yellow=cv2.inRange(hsv[660:925,:390],(16,105,135),(36,255,255))
+    if side.mean()>.55 and ledge.mean()>105 and yellow.mean()>97:
+        return True
     return floor.mean()>32 and ((red.mean()>.20 and gate.mean()>45)
                                 or (wall.mean()>135 and sign.mean()>50))
 
@@ -282,6 +413,19 @@ def right_platform(shot):
     yellow=cv2.inRange(hsv[710:910,740:1240],(16,100,140),(36,255,255))
     grass=cv2.inRange(hsv[580:910,:380],(35,55,40),(92,255,255))
     return yellow.mean()>90 and grass.mean()>50 and scene.predict(shot)[0]!="hive"
+
+
+def field_fence(shot):
+    # Look for several separate vertical pickets above a green field.
+    strip=shot[164:370,460:1220]
+    grey=(np.ptp(strip,axis=2)<19)&(strip[:,:,1]>108)
+    posts=grey.mean(axis=0)>.69
+    borders=np.flatnonzero(np.diff(np.r_[False,posts,False]))
+    widths=borders[1::2]-borders[::2]
+    grass=cv2.inRange(cv2.cvtColor(shot[385:905],cv2.COLOR_BGR2HSV),
+                      (35,60,55),(93,255,255))
+    return (np.count_nonzero((widths>=15)&(widths<=95))>=3
+            and grey.mean(axis=1).max()>.55 and grass.mean()>48)
 
 
 def fence_visible(shot):
@@ -308,11 +452,66 @@ def cross_meadow(io,cfg,report):
     route(io,cfg,steps("W+SPACE/.15 W/1.35 W+SPACE/.15 W/1.4 W+SPACE/.15 W/.9"))
 
 
+def hive_gap(shot):
+    # At close range the gold hive walls flank a dark vertical recess.
+    hsv=cv2.cvtColor(shot[165:565],cv2.COLOR_BGR2HSV)
+    gold=cv2.inRange(hsv,(12,110,85),(37,255,255))
+    dark=hsv[:,:,2]<75
+    return (gold[:,:480].mean()>75 and (gold[:,920:].mean()>55 or gold[:,:480].mean()>155)
+            and dark[:250,500:900].mean()>.30)
+
+
+def retreat_gap(io,frame,report):
+    from pads import row
+    report("Между ульями • отхожу до появления площадок")
+    for _ in range(7):
+        io.hold("S",.19)
+        io.hold("",.25)
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            return True
+        y=row(shot)
+        if hive_gap(shot):
+            # An accessory and a clipped pad can average to a plausible
+            # midpoint even while both discs are still below the avatar.
+            from pads import lane_height
+            y=lane_height(shot)
+        if y is not None and 460<y<720:
+            report("Площадки видны • продолжаю поиск")
+            return True
+    return False
+
+
+def retreat_slab(io,frame,report):
+    from pads import facing_row, row
+    report("Край жёлтой плиты • отхожу к видимому ряду")
+    for _ in range(6):
+        io.hold("S",.18)
+        io.hold("",.24)
+        shot=frame()
+        if hint(shot,"honey") or hint(shot,"idle"):
+            return
+        y=row(shot)
+        if y is not None and 460<y<715 and facing_row(shot):
+            io.hold("",.24)
+            check=frame()
+            y2=row(check)
+            if y2 is not None and abs(y-y2)<25 and facing_row(check):
+                report("Проход вдоль площадок подтверждён")
+                return
+    raise RuntimeError("После отхода от плиты нет подтверждения прохода. Остановка без Reset")
+
+
 def search(io,cfg,frame,report):
+    from pads import facing_row,slab_edge,lane_height
     report("Ищу свой улей вдоль ряда")
     crossed=False
     recovered = False
+    recovered_direction = None
     board_passed = False
+    gap_passed = False
+    repeat_gap = False
+    lane_reached = False
     for key,count in [("A",20),("D",24)]:
         previous = None
         blocked = 0
@@ -324,15 +523,26 @@ def search(io,cfg,frame,report):
                 check=frame()
                 if hint(check,"honey") or hint(check,"idle"):
                     return
-            if not crossed and meadow(shot) and scene.predict(shot)[0]!="hive":
-                crossed=True
-                if cv2.mean(shot[200:870,850:])[0]<55:
-                    io.hold("A",1.25)
-                cross_meadow(io,cfg,report)
-                approach_pads(io,cfg,frame,report,False)
+            if not gap_passed and hive_gap(shot):
+                gap_passed=True
+                lane_reached=retreat_gap(io,frame,report)
                 previous=None
                 blocked=0
                 continue
+            if not crossed and meadow(shot) and scene.predict(shot)[0]!="hive" and not facing_row(shot):
+                # A side view of grass and airborne bees beside the pads can
+                # resemble the meadow. A second crossing needs a fence.
+                if lane_reached and cfg.get("return_to_hive")!=BACK and not field_fence(shot):
+                    report("У ряда нет ограды • продолжаю проверку площадок")
+                else:
+                    crossed=True
+                    if cv2.mean(shot[200:870,850:])[0]<55:
+                        io.hold("A",1.25)
+                    cross_meadow(io,cfg,report)
+                    approach_pads(io,cfg,frame,report,False)
+                    previous=None
+                    blocked=0
+                    continue
             if not board_passed and leaderboard(shot):
                 board_passed=True
                 report("Обхожу деревянное табло слева")
@@ -351,6 +561,8 @@ def search(io,cfg,frame,report):
                 continue
             from pads import row
             y=row(shot)
+            if hive_gap(shot):
+                y=lane_height(shot)
             if y is not None and 315<y<490 and i%2==0:
                 io.hold("W",.23)
                 previous=None
@@ -362,15 +574,39 @@ def search(io,cfg,frame,report):
             else:
                 blocked = 0
             if blocked >= 2:
+                if (gap_passed and not repeat_gap and cfg.get("return_to_hive")==BACK
+                        and hive_gap(previous) and hive_gap(shot)):
+                    report("Повторная остановка между ульями • проверяю проход")
+                    repeat_gap=True
+                    if not retreat_gap(io,frame,report):
+                        raise RuntimeError("После отхода от улья проход не подтверждён. Остановка без Reset")
+                    previous=None
+                    blocked=0
+                    continue
                 if recovered and blue_end(shot):
                     io.hold("S",.63)
                     return sweep_back(io,cfg,frame,report)
+                if recovered and key == "A" and cfg.get("return_to_hive") == BACK:
+                    # Near the hive wall the left sweep can be blocked even
+                    # though the owned hive is reachable from the other side.
+                    # Reuse the bounded right sweep; retain the final safe stop.
+                    report("Путь слева заблокирован • проверяю ряд справа")
+                    break
                 if recovered:
+                    report(f"Нет движения • проход {key}, шаг {i+1}/{count}, "
+                           f"отход уже использован на {recovered_direction}, площадка {y}")
                     raise RuntimeError("Нет движения после обхода. Остановка без Reset")
                 report("Нет движения у ульев • отхожу от стены")
+                report(f"Ищу выход • направление {key}, шаг {i+1}/{count}, площадка {y}")
+                at_slab = (key=="D" and cfg.get("return_to_hive")==BACK
+                           and slab_edge(previous) and slab_edge(shot))
                 recovered = True
+                recovered_direction = key
                 previous = None
                 blocked = 0
+                if at_slab:
+                    retreat_slab(io,frame,report)
+                    continue
                 io.hold("S", .32)
                 io.hold(key + " SPACE", .15)
                 continue

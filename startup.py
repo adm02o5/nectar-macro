@@ -86,9 +86,27 @@ def claim(io, cfg, capture, report):
         raise RuntimeError("Не вижу стартовую площадку и ряд ульев. Выберите улей вручную")
     if cfg.get("auto_speed"):
         report("Измеряю скорость на стартовой площадке…")
-        measured = movespeed.calibrate(io,shot)
-        if not spawn(shot()):
-            raise RuntimeError("После измерения не вижу стартовую площадку. Движение остановлено")
+        calibration=[]
+        def calibration_shot():
+            image=shot()
+            if len(calibration)<3:
+                calibration.append(image)
+            return image
+        measured = movespeed.calibrate(io,calibration_shot)
+        checks=[shot()]
+        if not spawn(checks[-1]):
+            # Retain the existing stationary sequence; the stock guard takes precedence.
+            for _ in range(3):
+                io.hold("", .30)
+                checks.append(shot())
+                if spawn(checks[-1]):
+                    report("Стартовая площадка снова видна")
+                    break
+            else:
+                from startup_split import verified_split_center
+                if not verified_split_center(calibration,checks,measured):
+                    raise RuntimeError("После измерения не вижу стартовую площадку. Движение остановлено")
+                report("Стартовая площадка подтверждена: один разрыв, те же соседние метки")
         if cfg.get("background"):
             if measured is None or io.session.focused():
                 raise RuntimeError("Движение в фоне не подтверждено. Отключите фоновый режим.")
@@ -100,6 +118,7 @@ def claim(io, cfg, capture, report):
             report(f"Скорость • ≈ {measured:g} по движению")
         else:
             report(f"Скорость • {cfg['speed']:g} по базовому маршруту, замер ненадёжен")
+    cfg["_just_claimed"]=True
     current = 4
     for index, slot in enumerate(order):
         report(f"Проверяю улей №{slot}")
@@ -125,12 +144,18 @@ def try_claim(io,shot,slot,report):
     if not pine.hint(shot(),"claim"):
         return False
     io.hold("E",.12)
-    for _ in range(30):
+    # A new hive may immediately start processing pollen from the last session.
+    # Wait without pressing E again. Only the normal own-hive prompt can succeed.
+    for attempt in range(180):
         io.hold("",.4)
         f=shot()
         if pine.hint(f,"idle") or pine.hint(f,"honey"):
             report(f"Улей занят персонажем • расчётный номер {slot}")
             return True
+        if attempt==29:
+            if pine.empty(f) and not pine.hint(f,"stop"):
+                break
+            report("Жду завершения переработки у нового улья • без движения")
     raise RuntimeError("Нажал E, но игра не подтвердила выбор улья")
 
 

@@ -35,7 +35,7 @@ class Session:
 
     background = False
     ready = False
-    attached = True
+    attached = False
     address = DATA / "session"
     hwnd = None
     hidden = False

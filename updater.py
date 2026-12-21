@@ -9,7 +9,7 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = "1.0.6"
+VERSION = "1.0.7"
 def profile():
     base=Path(os.environ.get("LOCALAPPDATA") or Path.home()/"AppData"/"Local")
     for folder in (base/"NectarMacro",base/"NectarMacro-User",Path.home()/"NectarMacro-User"):

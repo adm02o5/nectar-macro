@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 import sys
 from contextlib import ExitStack
@@ -54,12 +55,16 @@ def convert(io, cfg, frame, honey, report=print):
 
 
 def run(io, cfg, honey, report=print, env=None):
+    probe = cfg.get("_landing_probe")
+    if probe is not None and not probe.matches_env(env):
+        cfg = {key: value for key, value in cfg.items() if key != "_landing_probe"}
+
     def frame():
         io.wait()
         for attempt in range(5):
             try:
                 return vision.check_game(vision.capture(cfg["output"], env))
-            except RuntimeError:
+            except (RuntimeError, subprocess.TimeoutExpired):
                 if attempt==4:
                     raise
                 io.hold("",.2)
@@ -92,7 +97,8 @@ def run(io, cfg, honey, report=print, env=None):
         if cfg.get("quest_mode"):
             text,todo=quests.scan(io,frame,report)
             if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
-                text,todo=quests.visit(io,cfg,frame,report)
+                text,todo=quests.visit(io,cfg,frame,report,
+                                       fresh_claim=index==0 and cfg.get("_fresh_claim",False))
             choices=[n for n in cycle if n in todo]
             if choices:
                 name=choices[index%len(choices)]
@@ -108,6 +114,8 @@ def run(io, cfg, honey, report=print, env=None):
         else:
             name=cycle[index%len(cycle)]
         chosen=name
+        # A quest scan or a late bee can change the count after the initial read.
+        pine.require_empty(io,frame)
         route(io,cfg,cfg["reset"])
         if not pine.at_hive(io,frame):
             raise RuntimeError("После Reset свой улей не найден. Проверьте слот")
@@ -125,8 +133,7 @@ def run(io, cfg, honey, report=print, env=None):
                     movement(io,{**cfg,**task},key)
             scheduler.finish(name)
             report(f"Маршрут завершён • {name}")
-            if not pine.empty(frame()):
-                raise RuntimeError("После задачи в сумке есть пыльца • сброс отменён")
+            pine.require_empty(io,frame)
             route(io,cfg,cfg["reset"])
         name=chosen
         item=plan[name]
@@ -136,7 +143,32 @@ def run(io, cfg, honey, report=print, env=None):
         local["pine_mode"]=True
         navigation.depart(io,local,name,frame,report)
         confirmed=navigation.pickup(io,frame,name,report)
-        if not confirmed and navigation.builtin(name,item["route"]):
+        if not confirmed and name in navigation.BACK and navigation.builtin(name,item["route"]):
+            # Delayed pickup messages are common after a new connection. Stay
+            # on the visually verified patch rather than moving off its edge.
+            report("Жду название поля в уведомлении")
+            aligned=0
+            for _ in range(26):
+                io.hold("",.65,click=True)
+                shot=frame()
+                actual=navigation.field_notice(shot)
+                if actual:
+                    if actual!=name:
+                        raise RuntimeError(f"В уведомлениях {actual}, ожидалось {name}. Остановка")
+                    confirmed=True
+                    report(f"Поле подтверждено • {name}")
+                    break
+                if name=="Dandelion Field":
+                    aligned=aligned+1 if navigation.dandelion_landmarks(shot) else 0
+                    if aligned>=2:
+                        confirmed=True
+                        report(f"Поле по ориентирам • {name}")
+                        break
+                if not navigation.visible(shot,name):
+                    raise RuntimeError(f"Не вижу цветы • {name}")
+            if not confirmed:
+                raise RuntimeError("Не удалось подтвердить название поля в уведомлении")
+        elif not confirmed and navigation.builtin(name,item["route"]):
             for key in ["W","S","D","A"]:
                 io.hold(key,.24,click=True)
                 if navigation.pickup(io,frame,name,report):
@@ -148,7 +180,7 @@ def run(io, cfg, honey, report=print, env=None):
             nonlocal steps,confirmed
             steps+=1
             # Pine notifications often appear several seconds after landing.
-            if name==pine.NAME and not confirmed and steps in (8,16,24):
+            if name==pine.NAME and not confirmed and (steps in (4,8,12,16) or steps%24==0):
                 actual=navigation.field_notice(frame())
                 if actual==name:
                     confirmed=True

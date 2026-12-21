@@ -1,5 +1,4 @@
-from updater import DATA
-"""Read the English quest log only inside the private Sober display."""
+"""Read the English quest log from the Roblox window."""
 import os
 import re
 import struct
@@ -8,9 +7,11 @@ import subprocess
 from pathlib import Path
 import cv2
 import numpy as np
-from plans import FIELD, GROUPS
+from plans import FIELD, GROUPS, parse
 
 ROOT=Path(__file__).resolve().parent
+from updater import DATA
+JOURNAL=DATA/"journal.txt"
 
 
 def ocr(img,psm=6):
@@ -85,7 +86,7 @@ def journal(io,frame):
     if not pages:
         raise ValueError("Задания не распознаны")
     text="\n\n".join(pages)
-    (DATA/"journal.txt").write_text(text)
+    JOURNAL.write_text(text,encoding="utf-8")
     return text
 
 DIALOG=dict(np.load(ROOT/"dialog.npz"))
@@ -141,6 +142,18 @@ def talk(io,frame,name,report):
     pointer(io,640,520,0)
 
 BLACK_ROUTE="W 0.85\nD 6.2\nS 1.26\nD 1.68\nW 0.75\nS 0.76"
+BLACK_SLOTS=(2,6)
+
+
+def black_route(slot):
+    """Return a new copy for a confirmed hive. Keep saved timings untouched."""
+    if slot not in BLACK_SLOTS:
+        return []
+    steps=parse(BLACK_ROUTE)
+    if slot==6:
+        # The rightmost hive is next to the cannon ramp.
+        steps[1][1]=1.68
+    return steps
 
 def scan(io,frame,report):
     report("Читаю журнал…")
@@ -150,23 +163,33 @@ def scan(io,frame,report):
     return text,todo
 
 
-def visit(io,cfg,frame,report):
+def visit(io,cfg,frame,report,*,fresh_claim=False):
     import pine
     from tasks.routes import route
     name=cfg["npc"]
     if not offered(frame(),name):
         path=cfg["npc_path"]
+        if name=="Black Bear" and path==parse(BLACK_ROUTE):
+            path=black_route(cfg.get("hive"))
         if not path:
             raise RuntimeError("Подойдите к "+name+" или укажите маршрут")
-        if not pine.empty(frame()) and not pine.at_hive(io,frame):
-            raise RuntimeError("Для выхода к NPC нужен пустой рюкзак")
-        route(io,cfg,cfg["reset"])
-        io.hold("",1)
-        if not pine.at_hive(io,frame):
-            raise RuntimeError("Стартовая позиция не подтверждена")
+        at_start=fresh_claim
+        for _ in range(3):
+            io.hold("",.25)
+            shot=frame()
+            if not pine.empty(shot):
+                raise RuntimeError("Для выхода к NPC нужен подтверждённый пустой рюкзак")
+            at_start=at_start and pine.hint(shot,"idle")
+        if at_start:
+            report("Старт у только что занятого улья • без Reset")
+        else:
+            route(io,cfg,cfg["reset"])
+            io.hold("",1)
+            if not pine.at_hive(io,frame):
+                raise RuntimeError("Стартовая позиция не подтверждена")
         route(io,cfg,path)
         io.hold("",.45)
-    before=(DATA/"journal.txt").read_text(encoding="utf-8") if (DATA/"journal.txt").exists() else ""
+    before=JOURNAL.read_text(encoding="utf-8") if JOURNAL.exists() else ""
     talk(io,frame,name,report)
     if "talk to "+name.lower() in before.lower():
         io.hold("",1)

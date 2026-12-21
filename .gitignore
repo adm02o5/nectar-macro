@@ -12,3 +12,6 @@ training/
 bee-camera
 .no-update
 .update.lock
+
+diagnostics/
+!natro/routes.json

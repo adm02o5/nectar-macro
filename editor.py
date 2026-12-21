@@ -1,5 +1,6 @@
 from updater import DATA
 import copy
+import natro_routes
 import json
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -23,6 +24,7 @@ SHARED = ("pattern","step","percent","minutes","rounds","mirror","width","sprink
 
 class Editor:
     def __init__(self,parent,cfg):
+        self.route_mode = tk.StringVar(value=cfg.get("route_mode","Nectar"))
         self.data=defaults(cfg)
         if FILE.exists():
             for n,t in json.loads(FILE.read_text(encoding="utf-8")).items():
@@ -140,9 +142,13 @@ class Editor:
             ttk.Button(row,text="PNG события…",command=pick).pack(side="left")
             ttk.Entry(row,textvariable=v["image"]).pack(side="left",fill="x",expand=True)
             ttk.Button(row,text="Очистить",command=lambda:v["image"].set("")).pack(side="right")
-            label(pane,"Без PNG — по таймеру. С PNG — по совпадению после интервала.").pack(fill="x")
+            label(pane,"В Natro PNG проверяется после прибытия, перед действием." if
+                  self.route_mode.get()!="Nectar" and n in natro_routes.TASK else
+                  "Без PNG — по таймеру. С PNG — по совпадению после интервала.").pack(fill="x")
         item=self.data[n]
-        if not item["route"]:
+        if self.route_mode.get()!="Nectar" and (g==FIELD or n in natro_routes.TASK):
+            note="Маршрут Natro • требует проверки в игре."
+        elif not item["route"]:
             note="Путь пока недоступен. Оставьте задачу выключенной."
         elif g==FIELD and not item["back"]:
             note="Обратного пути нет. После сбора персонаж останется на поле."
@@ -180,7 +186,7 @@ class Editor:
 
     def preview(self):
         try:
-            plan=self.snapshot()
+            plan=natro_routes.prepare(dict(plan=self.snapshot(),route_mode=self.route_mode.get()))["plan"]
             fields=active(plan,True)
             tasks=active(plan,False)
             text="Поля по порядку\n"+" → ".join(f"{n} ×{plan[n]['repeat']}" for n in fields)

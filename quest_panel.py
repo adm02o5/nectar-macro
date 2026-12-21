@@ -139,6 +139,7 @@ class Panel:
             return False,"Этот персонаж не поддерживается."
         if a.busy or a.shutdown_pending or a.closing:
             return False,"Дождитесь окончания текущей операции."
+        import natro_routes
         raw = self.routes.get(self.current,"")
         auto = False
         if self.current=="Black Bear" and a.claimed in quests.BLACK_SLOTS and not a.join_pending:
@@ -146,6 +147,9 @@ class Panel:
                 auto = bool(built_in_path(self.current,raw,a.claimed,a.join_pending))
             except ValueError:
                 return False,"В сохранённом маршруте ошибка. Проверьте настройки."
+        if (getattr(a,"gather",None) and a.gather.route_mode.get()!="Nectar"
+                and self.current in natro_routes.NPC and a.claimed in range(1,7) and not a.join_pending):
+            auto = True
         if not a.session or not a.session.ready:
             return False,("Сначала откройте игру из этой панели. Маршрут к Black Bear доступен от ульев № 2 и № 6."
                           if self.current=="Black Bear" else "Сначала откройте игру из этой панели, затем подойдите к персонажу вручную.")

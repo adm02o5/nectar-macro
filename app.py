@@ -19,6 +19,8 @@ from pathlib import Path
 
 import cv2
 import main
+import natro_routes
+import diagnostic_panel
 import performance
 from live import Live
 import quest_panel, quests
@@ -67,6 +69,9 @@ class App(tk.Tk):
         header = tk.Frame(self,bg=BG)
         header.pack(fill="x",padx=16,pady=(12,10))
         brand(header)
+        self.diagnostics = diagnostic_panel.Panel(self, CONFIG.parent / "diagnostics")
+        self.diag_button = action(header, "Диагностика", self.diagnostics.show)
+        self.diag_button.pack(side="right", padx=6)
         action(header,"Сохранить",self.save).pack(side="right")
         self.plan_btn = action(header,"Проверить план",lambda:self.editor.preview())
         self.plan_btn.pack(side="right",padx=6)
@@ -279,6 +284,8 @@ class App(tk.Tk):
             cfg["background"]=self.background.get() or cfg["hide_game"]
             cfg["performance"]=self.profile.get()
             cfg["auto_speed"]=True
+            cfg["route_mode"]=self.gather.route_mode.get()
+            cfg["route_bees"]=int(self.gather.bees.get())
             cfg["hive"]=startup.preference(cfg["hive"])
             cfg["output"] = ""
             cfg["calibrated"] = self.ready.get()
@@ -303,7 +310,7 @@ class App(tk.Tk):
     def start_quests(self):
         self.start(False, quest_run=True)
 
-    def start(self, inspect, quest_run=False):
+    def start(self, inspect, quest_run=False, diagnostic=None):
         if self.tour.active:
             return
         if inspect and not (self.session and self.session.ready):
@@ -315,6 +322,10 @@ class App(tk.Tk):
         cfg = self.save()
         if not cfg:
             return
+        try:
+            cfg = natro_routes.prepare(cfg)
+        except (ValueError, OSError) as exc:
+            return messagebox.showerror("Маршруты", str(exc))
         if inspect == "quest-new":
             # For this operation only. Never drive the canned approach from the wrong hive.
             raw = cfg["npc_routes"].get(cfg["npc"],"")
@@ -332,6 +343,8 @@ class App(tk.Tk):
             cfg["hive"] = self.claimed
         if not inspect:
             try:
+                if diagnostic is not None:
+                    cfg = self.diagnostics.configure(cfg, diagnostic)
                 validate(cfg["plan"])
             except ValueError as exc:
                 return messagebox.showerror("План",str(exc))
@@ -339,9 +352,15 @@ class App(tk.Tk):
             return self.write("Сначала проверьте шкалу и маршруты, затем подтвердите на вкладке «Система».")
         if inspect=="talk" and not cfg["npc_path"]:
             self.write("Без маршрута • проверю подсказку рядом с персонажем")
+        if diagnostic is not None:
+            try:
+                self.diagnostics.begin(cfg, diagnostic)
+            except OSError as exc:
+                return messagebox.showerror("Диагностика",str(exc))
         self.cancel.clear()
         self.running_quests = not inspect and cfg.get("quest_mode",False)
         self.busy = True
+        self.diagnostics.refresh()
         self.percent.set("—")
         self.bar["value"] = 0
         for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
@@ -361,6 +380,8 @@ class App(tk.Tk):
             self.events.put(f"Auto • резервный режим Lite • {exc}")
 
     def worker(self, cfg, inspect):
+        series = cfg.get("_series")
+        reason = "Остановка пользователем"
         try:
             if inspect is True:
                 if self.cancel.wait(4):
@@ -426,6 +447,8 @@ class App(tk.Tk):
                     if cfg.get("measured_speed") is not None:
                         self.session_speed = cfg["measured_speed"]
                         self.session.address.with_name("walk-speed").write_text(str(self.session_speed))
+                    if slot is None and series:
+                        raise RuntimeError("Не подтверждён номер улья")
                     if slot is None:
                         return self.events.put("У своего улья выберите его номер вместо «Авто» и нажмите «Старт».")
                     self.session.address.with_name("claimed-slot").write_text(str(slot))
@@ -443,11 +466,19 @@ class App(tk.Tk):
                     quests.visit(io,cfg,frame,self.events.put)
                     if inspect=="quest-new" and not self.cancel.is_set():
                         self.events.put("Сверьте журнал: выдача нового квеста автоматически не подтверждается.")
+                elif series:
+                    series.run(io, cfg, honey, self.session.env)
                 else:
                     main.run(io, cfg, honey, self.events.put, self.session.env)
         except Exception as exc:
-            self.events.put(f"Ошибка • {exc}")
+            reason = f"Ошибка • {exc}"
+            self.events.put(reason)
         finally:
+            if series and series.data["status"] not in ("Завершено", "Остановлено"):
+                try:
+                    series.close(getattr(self.io, "stop_reason", "") or reason)
+                except OSError as exc:
+                    self.events.put(f"Ошибка записи отчёта • {exc}")
             if self.session and self.session.hidden:
                 try:
                     self.session.restore()
@@ -485,9 +516,16 @@ class App(tk.Tk):
                 if self.fields["hive"].get() != "Авто":
                     self.fields["hive"].set(str(item[1]))
                 self.write("Улей готов. Начинаю сбор.")
+            elif isinstance(item, tuple) and item[0]=="diagnostic":
+                self.diagnostics.refresh(item[1])
+            elif isinstance(item, tuple) and item[0]=="replayed":
+                self.diagnostics.replaying = False
+                self.diagnostics.refresh()
+                self.diagnostics.hint.set(item[1])
             elif item is None:
                 self.quests.reload()
                 self.busy = False
+                self.diagnostics.refresh()
                 self.status.set("Готов к запуску")
                 for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
                     b.configure(state="normal")
@@ -517,6 +555,21 @@ def run():
             assert quest_panel.load_portrait(a,"Black Bear") is not None
             assert quests.black_route(6)[1]==["D",1.68]
             assert a.hide_game.get() is not None
+            # Exercise packaged data and both route modes without opening Roblox.
+            assert len(natro_routes.catalog()) == 91
+            assert (ROOT/"natro"/"LICENSE.md").is_file()
+            assert (ROOT/"natro"/"NOTICE.md").is_file()
+            a.diagnostics.show()
+            original_mode = a.gather.route_mode.get()
+            for mode in natro_routes.MODES[1:]:
+                a.gather.route_mode.set(mode)
+                a.update()
+                assert "Black Bear" in a.diagnostics.destinations["values"]
+                cfg = dict(hive=2,speed=28,route_mode=mode,route_bees=25)
+                assert natro_routes.timeline("gtf-pinetree", cfg)
+                assert natro_routes.timeline("wf-pinetree", cfg)
+            a.gather.route_mode.set(original_mode)
+            a.diagnostics.window.withdraw()
             a.tour.begin()
             a.update()
             import background

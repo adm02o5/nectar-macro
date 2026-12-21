@@ -168,7 +168,8 @@ def visit(io,cfg,frame,report,*,fresh_claim=False):
     from tasks.routes import route
     name=cfg["npc"]
     if not offered(frame(),name):
-        path=cfg["npc_path"]
+        imported = cfg.get("_destinations",{}).get(name) if cfg.get("hive") in range(1,7) else None
+        path=imported or cfg["npc_path"]
         if name=="Black Bear" and path==parse(BLACK_ROUTE):
             path=black_route(cfg.get("hive"))
         if not path:
@@ -187,7 +188,11 @@ def visit(io,cfg,frame,report,*,fresh_claim=False):
             io.hold("",1)
             if not pine.at_hive(io,frame):
                 raise RuntimeError("Стартовая позиция не подтверждена")
-        route(io,cfg,path)
+        if imported:
+            import natro_routes
+            natro_routes.execute(io,cfg,imported,frame,report)
+        else:
+            route(io,cfg,path)
         io.hold("",.45)
     before=JOURNAL.read_text(encoding="utf-8") if JOURNAL.exists() else ""
     talk(io,frame,name,report)

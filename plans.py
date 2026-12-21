@@ -76,6 +76,8 @@ def validate(plan):
         item=plan[n]
         if not item["route"]:
             raise ValueError(f"{n} • путь недоступен, отключите задачу")
+        if isinstance(item["route"],str) and item.get("action","—")!="—" and not item.get("image"):
+            raise ValueError(f"{n} • для действия нужен PNG цели. Выберите «—» для прохода без взаимодействия")
         if item.get("image"):
             template(item["image"])
     return fields
@@ -96,7 +98,7 @@ class Schedule:
         self.last=json.loads(clock.read_text(encoding="utf-8")) if clock.exists() else {}
         self.start=time.time()
         self.pending=set()
-        self.images={n:template(plan[n]["image"]) for n in self.names if plan[n]["image"]}
+        self.images={n:template(plan[n]["image"]) for n in self.names if plan[n]["image"] and not isinstance(plan[n]["route"],str)}
         self.check_at=0
 
     def scan(self, frame, during=False):

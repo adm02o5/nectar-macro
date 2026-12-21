@@ -19,16 +19,16 @@ jobs:
         run: |
           mkdir tessdata
           curl.exe -fL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata -o tessdata/eng.traineddata
-          python -m unittest test_isolated test_background test_updater test_startup test_limits test_return test_profile test_win_hud test_hive_lane test_return_diagnostics test_return_replay test_adjacent_fields test_quest_panel test_red_ledge
+          python -m unittest test_isolated test_background test_updater test_startup test_limits test_return test_profile test_win_hud test_hive_lane test_return_diagnostics test_return_replay test_adjacent_fields test_quest_panel test_red_ledge test_diagnostics test_natro_routes
           if ($LASTEXITCODE) { exit 1 }
           python -c "from PIL import Image; Image.open('nectar.png').save('bee.ico')"
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --name NectarMacro --icon bee.ico --collect-all tesserocr --add-data "tessdata:tessdata" --add-data "guide_images:guide_images" --add-data "stamps:stamps" --add-data "quest_portraits:quest_portraits" --add-data "task_icons:task_icons" --add-data "*.png:." --add-data "*.npz:." --add-data "hud.npy:." --add-data "config.default.json:." launcher.py
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name NectarMacro --icon bee.ico --collect-all tesserocr --add-data "tessdata:tessdata" --add-data "guide_images:guide_images" --add-data "stamps:stamps" --add-data "quest_portraits:quest_portraits" --add-data "task_icons:task_icons" --add-data "*.png:." --add-data "*.npz:." --add-data "hud.npy:." --add-data "config.default.json:." --add-data "natro:natro" launcher.py
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process dist/NectarMacro.exe -ArgumentList '--self-test' -PassThru
           $p.WaitForExit(60000)
           if (Test-Path smoke.txt) { Get-Content smoke.txt }
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0 -or !(Test-Path smoke.ok)) { throw "EXE smoke test failed" }
-          python -m PyInstaller --clean --noconfirm --onedir --windowed --name NectarMacro --icon bee.ico --collect-all tesserocr --add-data "tessdata:tessdata" --add-data "guide_images:guide_images" --add-data "stamps:stamps" --add-data "quest_portraits:quest_portraits" --add-data "task_icons:task_icons" --add-data "*.png:." --add-data "*.npz:." --add-data "hud.npy:." --add-data "config.default.json:." launcher.py
+          python -m PyInstaller --clean --noconfirm --onedir --windowed --name NectarMacro --icon bee.ico --collect-all tesserocr --add-data "tessdata:tessdata" --add-data "guide_images:guide_images" --add-data "stamps:stamps" --add-data "quest_portraits:quest_portraits" --add-data "task_icons:task_icons" --add-data "*.png:." --add-data "*.npz:." --add-data "hud.npy:." --add-data "config.default.json:." --add-data "natro:natro" launcher.py
           if ($LASTEXITCODE) { exit 1 }
           Move-Item smoke.ok onefile.ok
           $p = Start-Process dist/NectarMacro/NectarMacro.exe -ArgumentList '--self-test' -PassThru

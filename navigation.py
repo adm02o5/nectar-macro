@@ -70,6 +70,14 @@ def builtin(name,path):
 
 def depart(io,cfg,name,frame,report):
     path=cfg["route"]
+    if isinstance(path,str) and path.startswith("gtf-"):
+        import natro_routes
+        natro_routes.execute(io,cfg,path,frame,report)
+        io.hold("",.45)
+        shot = frame()
+        if not visible(shot,name) and not (name==pine.NAME and pine.flowers(shot)):
+            raise RuntimeError(f"{name} • после посадки не видно подходящих цветов")
+        return
     if name==pine.NAME:
         pine.to_field(io,cfg,frame,report)
         return

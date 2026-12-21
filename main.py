@@ -8,6 +8,7 @@ import cv2
 import vision
 import navigation, quests, tokens
 import pine
+import natro_routes
 from plans import Schedule, validate
 from tasks.routes import movement, PATTERNS
 from tasks.routes import gather, route
@@ -16,13 +17,19 @@ ROOT = Path(__file__).resolve().parent
 
 
 def convert(io, cfg, frame, honey, report=print):
-    if cfg.get("return_to_hive")==pine.BACK or cfg.get("return_to_hive") in navigation.BACK.values():
+    imported = isinstance(cfg.get("return_to_hive"),str) and cfg["return_to_hive"].startswith("wf-")
+    if imported:
+        natro_routes.home(io,cfg,frame,report)
+    elif cfg.get("return_to_hive")==pine.BACK or cfg.get("return_to_hive") in navigation.BACK.values():
         pine.home(io,cfg,frame,report)
     else:
         route(io, cfg, cfg.get("return_to_hive") or cfg["reset"])
+    diag = cfg.get("_diagnostic")
+    if diag:
+        diag.stage("Конвертация")
     for _ in range(15):
         shot = frame()
-        if (cfg.get("pine_mode") and pine.hint(shot,"honey")) or vision.matches(shot, cfg["prompt"], honey):
+        if (cfg.get("pine_mode") and pine.hint(shot,"honey")) or (not imported and not diag and vision.matches(shot, cfg["prompt"], honey)):
             if not cfg.get("pine_mode") and vision.fill(shot, cfg) <= .01:
                 raise RuntimeError("После Reset шкала пуста. Проверьте способ возврата")
             io.hold("E", .12)
@@ -50,11 +57,14 @@ def convert(io, cfg, frame, honey, report=print):
         clear=pine.empty(shot) if cfg.get("pine_mode") else vision.fill(shot,cfg)<=.01
         empty = empty + 1 if clear else 0
         if empty >= 3:
+            if diag and diag.current["returning"]:
+                diag.current.update(converted=True, fresh_empty_reads=empty)
             return
     raise TimeoutError("Конвертация не завершилась")
 
 
 def run(io, cfg, honey, report=print, env=None):
+    diag = cfg.get("_diagnostic")
     probe = cfg.get("_landing_probe")
     if probe is not None and not probe.matches_env(env):
         cfg = {key: value for key, value in cfg.items() if key != "_landing_probe"}
@@ -70,13 +80,16 @@ def run(io, cfg, honey, report=print, env=None):
                 io.hold("",.2)
 
     def read():
-        f,value = vision.read_or_pause(frame,cfg,io,report)
+        reader = vision.read_fill if diag else vision.read_or_pause
+        f,value = reader(frame,cfg,io,report)
         if value==0 and not pine.empty(f):
             numeric=vision.numeric_fill(f,cfg)
             if numeric is None:
                 report("Шкала и счётчик расходятся • жду следующего замера")
                 return .001
             value=numeric
+        if diag and diag.current["stage"] == "Сбор" and value > 0 and not pine.empty(f):
+            diag.current["peak"] = max(diag.current["peak"], round(float(value)*100, 2))
         report(f"Рюкзак {value:.1%}")
         return value
 
@@ -94,7 +107,9 @@ def run(io, cfg, honey, report=print, env=None):
         if read() > .01:
             raise RuntimeError("Перед выходом от улья опустошите рюкзак")
         report("Возрождение у улья")
-        if cfg.get("quest_mode"):
+        if diag:
+            name = diag.current["field"]
+        elif cfg.get("quest_mode"):
             text,todo=quests.scan(io,frame,report)
             if cfg.get("auto_npc") and "talk to "+cfg["npc"].lower() in text.lower():
                 text,todo=quests.visit(io,cfg,frame,report,
@@ -116,13 +131,29 @@ def run(io, cfg, honey, report=print, env=None):
         chosen=name
         # A quest scan or a late bee can change the count after the initial read.
         pine.require_empty(io,frame)
+        if diag:
+            diag.stage("Возрождение")
         route(io,cfg,cfg["reset"])
         if not pine.at_hive(io,frame):
             raise RuntimeError("После Reset свой улей не найден. Проверьте слот")
+        if diag:
+            import diagnostics
+            diag.stage("Выход")
+            if chosen not in diag.data["paired"]:
+                return diagnostics.visit(io, cfg, frame, report, diag.current)
         for name in scheduler.scan(frame):
             task=plan[name]
             report(f"Задача • {name}")
-            route(io,cfg,task["route"])
+            if isinstance(task["route"],str):
+                natro_routes.execute(io,cfg,task["route"],frame,report)
+                # Imported routes are experimental. Never trigger a dispenser
+                # or booster when its configured marker is absent.
+                from plans import template
+                if task["action"]!="—" and (not task.get("image") or
+                        not vision.matches(frame(),[0,0,1280,1040],template(task["image"]))):
+                    raise RuntimeError("Нет подтверждённого ориентира • "+name)
+            else:
+                route(io,cfg,task["route"])
             if task["action"]!="—":
                 io.hold(task["action"],.16)
             end=time.monotonic()+task["duration"]
@@ -142,8 +173,11 @@ def run(io, cfg, honey, report=print, env=None):
         report(f"Поле • {name}  /  {item['pattern']}")
         local["pine_mode"]=True
         navigation.depart(io,local,name,frame,report)
+        if diag:
+            diag.stage("Посадка")
         confirmed=navigation.pickup(io,frame,name,report)
-        if not confirmed and name in navigation.BACK and navigation.builtin(name,item["route"]):
+        if not confirmed and name!=pine.NAME and (isinstance(item["route"],str) or
+                (name in navigation.BACK and navigation.builtin(name,item["route"]))):
             # Delayed pickup messages are common after a new connection. Stay
             # on the visually verified patch rather than moving off its edge.
             report("Жду название поля в уведомлении")
@@ -197,14 +231,28 @@ def run(io, cfg, honey, report=print, env=None):
 
         if item["sprinkler"]:
             io.hold(str(item["sprinkler"]),.15)
+        if diag:
+            diag.stage("Сбор")
         reason=gather(io,local,read,lambda: scheduler.scan(frame,True),assist)
         report(reason)
+        if diag:
+            diag.current["confirmed"] = bool(confirmed)
+            # Recheck after the final step; a stale pre-flight balance never counts.
+            if not diag.current["peak"]:
+                read()
+            if not diag.current["peak"]:
+                raise RuntimeError("Не подтверждён сбор новой пыльцы")
         if (not pine.empty(frame()) if local["pine_mode"] else read()>.01):
             if not local["return_to_hive"]:
                 report("Нет обратного пути • остановка на поле с сохранением пыльцы")
                 return
             report("Возврат и конвертация")
+            if diag:
+                diag.stage("Возврат")
+                diag.current["returning"] = True
             convert(io,local,frame,honey,report)
+            if diag:
+                return
         elif reason!="Задача в очереди":
             raise RuntimeError("Нет пыльцы. Проверьте путь и шкалу")
         if reason!="Задача в очереди":

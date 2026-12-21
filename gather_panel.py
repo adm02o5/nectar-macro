@@ -1,5 +1,6 @@
 """Compact gathering controls sharing the route editor's Tk variables."""
 import tkinter as tk
+import natro_routes
 from tkinter import ttk
 from plans import FIELD, GROUPS, PATTERNS
 from theme import BG, PANEL, INK, SOFT, GOLD, LINE, ERROR, card, action, text
@@ -28,6 +29,16 @@ class Gather:
         text(copy,"Очередь определяет порядок обхода полей.").pack(anchor="w",pady=(2,0))
         hive = tk.Frame(heading,bg=BG)
         hive.pack(side="right")
+        self.route_mode = self.editor.route_mode
+        self.bees = tk.StringVar(value=str(app.cfg.get("route_bees", 0)))
+        text(hive,"Маршруты").pack(side="left")
+        self.route_picker = ttk.Combobox(hive,textvariable=self.route_mode,values=natro_routes.MODES,
+                                         width=15,state="readonly",style="Compact.TCombobox")
+        self.route_picker.pack(side="left",padx=(5,10))
+        text(hive,"Пчёл").pack(side="left")
+        self.bee_picker = ttk.Combobox(hive,textvariable=self.bees,values=list(range(51)),
+                                       width=3,state="readonly",style="Compact.TCombobox")
+        self.bee_picker.pack(side="left",padx=(4,10))
         text(hive,"Улей").pack(side="left")
         self.hive = ttk.Combobox(hive,textvariable=app.fields["hive"],values=["Авто",*range(1,7)],
                                 state="readonly",width=7)
@@ -100,6 +111,7 @@ class Gather:
                 self.vars[name][key].trace_add("write",self.schedule)
         for key in ("minutes","percent","pattern","mirror","width"):
             self.vars[FIELDS[0]][key].trace_add("write",self.schedule)
+        self.route_mode.trace_add("write",self.schedule)
         self.refresh()
 
     def schedule(self,*args):
@@ -114,6 +126,7 @@ class Gather:
 
     def refresh(self):
         self.pending=None
+        self.bee_picker.configure(state="readonly" if self.route_mode.get()!="Nectar" else "disabled")
         names=self.names()
         available=[n for n in FIELDS if n not in names]
         self.count.set(f"Полей: {len(names)}")
@@ -129,7 +142,7 @@ class Gather:
         for i,n in enumerate(names):
             v=self.vars[n]
             data=(f" {i+1}  {n}",v["pattern"].get(),"Без лимита" if v["minutes"].get().replace(",",".") in ("0","0.0") else v["minutes"].get()+" мин",
-                  v["percent"].get()+"%","К улью" if self.editor.data[n]["back"] else "Нет пути","−")
+                  v["percent"].get()+"%","К улью" if self.route_mode.get()!="Nectar" or self.editor.data[n]["back"] else "Нет пути","−")
             if self.queue.exists(n):
                 self.queue.item(n,text=data[0],values=data[1:])
                 self.queue.move(n,"",i)
@@ -277,7 +290,9 @@ class Gather:
         v = self.vars[self.name]
         note = "0 отключает лимит минут, кругов или поливалку."
         warning = ""
-        if not self.editor.data[self.name]["route"]:
+        if self.route_mode.get()!="Nectar":
+            note = "Тестовый путь. Укажите число пчёл. Начните с выключенным Shift Lock."
+        elif not self.editor.data[self.name]["route"]:
             warning = "Путь пока недоступен. Выберите другое поле."
         elif not self.editor.data[self.name]["back"]:
             warning = "Нет обратного пути. После сбора персонаж останется на поле."

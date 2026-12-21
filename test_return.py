@@ -5,6 +5,20 @@ import pine
 
 
 class ReturnTests(unittest.TestCase):
+    def test_gap_with_obscured_right_wall(self):
+        shot=np.zeros((1040,1280,3),np.uint8)
+        self.assertFalse(pine.hive_gap(shot))
+        shot[165:565,:480]=(15,180,210)
+        self.assertTrue(pine.hive_gap(shot))
+        shot[165:565,500:900]=255
+        self.assertFalse(pine.hive_gap(shot))
+
+    @patch("pine.hint",return_value=False)
+    def test_retreat_until_row(self,_):
+        with patch("pads.row",side_effect=[None,800,600]):
+            pine.retreat_gap(self.io,lambda:self.shot,Mock())
+        self.assertEqual(self.io.hold.call_args_list.count(call("S",.19)),3)
+
     def test_distant_pads_need_aligned_rims(self):
         from pads import distant_row
         f=np.zeros((1040,1280,3),np.uint8)
@@ -88,3 +102,72 @@ class ReturnTests(unittest.TestCase):
         self.assertFalse(pine.fence_visible(f))
         f[180:630,50:250]=180
         self.assertTrue(pine.fence_visible(f))
+
+    @patch("pine.hint",return_value=False)
+    @patch("pads.lane_height",side_effect=[None,610])
+    def test_gap_before_first_pad(self,row,hint):
+        shot=np.zeros_like(self.shot)
+        shot[165:565,:480]=(15,180,210)
+        pine.approach_pads(self.io,self.cfg,lambda:shot,Mock())
+        self.assertEqual(self.io.hold.call_args_list.count(call("S",.19)),2)
+        self.assertEqual(sum(c.args[0]=="W" for c in self.io.hold.call_args_list),1)
+
+    @patch("pine.hint",return_value=False)
+    @patch("pine.scene.predict",return_value=("hive",.97))
+    @patch("pads.row",side_effect=[None]*34+[610])
+    def test_pad_visible_after_settling(self,row,model,hint):
+        shot=np.zeros_like(self.shot)
+        pine.approach_pads(self.io,self.cfg,lambda:shot,Mock())
+        self.assertEqual(row.call_count,35)
+
+    @patch("pine.hint",return_value=False)
+    @patch("pine.scene.predict",return_value=("road",.99))
+    def test_unknown_location_still_stops(self,model,hint):
+        shot=np.zeros_like(self.shot)
+        with self.assertRaisesRegex(RuntimeError,"Сохраняю пыльцу"):
+            pine.approach_pads(self.io,self.cfg,lambda:shot,Mock())
+
+    def test_field_fence_needs_grass_and_posts(self):
+        shot=np.zeros_like(self.shot)
+        shot[230:270,460:1220]=158
+        for x in (560,670,780,890):
+            shot[164:370,x:x+36]=158
+        self.assertFalse(pine.field_fence(shot))
+        shot[400:900,650:]=(62,160,40)
+        self.assertTrue(pine.field_fence(shot))
+        shot[164:370,460:1220]=158
+        self.assertFalse(pine.field_fence(shot))
+
+    @patch("pine.field_fence",return_value=True)
+    @patch("pine.blue_end",return_value=False)
+    @patch("pine.hint",return_value=False)
+    @patch("pine.approach_pads")
+    def test_fence_detour_once(self,approach,*_):
+        frame=Mock(return_value=self.shot)
+        report=Mock()
+        pine.detour(self.io,self.cfg,frame,report,self.shot)
+        approach.assert_called_once_with(self.io,self.cfg,frame,report,False)
+        self.assertEqual(self.io.hold.call_args_list.count(call("W SPACE",.15)),2)
+
+    def test_shop_side_needs_ledge_floor_and_wall(self):
+        shot=np.zeros_like(self.shot)
+        shot[90:365,995:]=(12,15,145)
+        shot[660:925,:390]=(15,195,225)
+        self.assertFalse(pine.red_shop(shot))
+        shot[550:840,1080:]=125
+        self.assertTrue(pine.red_shop(shot))
+        shot[660:925,:390]=0
+        self.assertFalse(pine.red_shop(shot))
+
+    @patch("pine.hint",return_value=False)
+    @patch("pine.scene.predict",return_value=("tree",.56))
+    @patch("pine.detour")
+    def test_last_frame_occluded(self,detour,*_):
+        blank=np.zeros_like(self.shot)
+        shop=blank.copy()
+        shop[90:365,995:]=(12,15,145)
+        shop[660:925,:390]=(15,195,225)
+        shop[550:840,1080:]=125
+        frames=iter([blank]*33+[shop,shop,blank])
+        pine.approach_pads(self.io,self.cfg,lambda:next(frames),Mock())
+        self.assertIs(detour.call_args.args[4],shop)

@@ -52,13 +52,17 @@ static void lock(int on){
     SDL_ShowCursor(SDL_DISABLE);
 }
 // Keep the game-space click point independent of relative camera deltas.
+enum { REST_IDLE, REST_ANCHOR, REST_NUDGE, REST_FINAL };
 static int restoring,px,py,pinned;
-static Uint32 released;
+static Uint32 released, restore_since;
+static void absolute_at(rfbClient *c,int x,int y){
+    zwlr_virtual_pointer_v1_motion_absolute(pointer,SDL_GetTicks(),x,y,c->width,c->height);
+    flush_mouse();
+}
 static void position(rfbClient *c,int x,int y){
     px=SDL_clamp(x,0,c->width-1);
     py=SDL_clamp(y,0,c->height-1);
-    zwlr_virtual_pointer_v1_motion_absolute(pointer,SDL_GetTicks(),px,py,c->width,c->height);
-    flush_mouse();
+    absolute_at(c,px,py);
 }
 // Drop the compositor grab immediately. Sober's pointer settles separately.
 static void capture_mode(rfbClient *c,int sticky){
@@ -70,8 +74,9 @@ static void capture_mode(rfbClient *c,int sticky){
         SDL_RenderLogicalToWindow(SDL_GetRenderer(window),px,py,&x,&y);
         SDL_WarpMouseInWindow(window,x,y);
         lock(0);
-        released=SDL_GetTicks();
-        pinned=restoring=1;
+        released=restore_since=SDL_GetTicks();
+        pinned=1;
+        restoring=REST_ANCHOR;
     }
 }
 static void move_cursor(rfbClient *c,SDL_MouseMotionEvent m,int sticky){
@@ -85,22 +90,41 @@ static void move_cursor(rfbClient *c,SDL_MouseMotionEvent m,int sticky){
         py=SDL_clamp(m.y,0,c->height-1);
     }else position(c,m.x,m.y);
 }
-static void restore(rfbClient *c){
-    // Sober can consume the first absolute event as the end of a drag.
-    // Send distinct positions across frames before accepting a click.
-    Uint32 elapsed=SDL_GetTicks()-released;
-    if(elapsed<50)SDL_Delay(50-elapsed);
-    int target=px;
-    position(c,target,py);
-    SDL_Delay(50);
-    position(c,target==0?1:target-1,py);
-    SDL_Delay(35);
-    position(c,target,py);
-    restoring=0;
+// Sober may consume the first absolute event as the end of a drag. Keep
+// the original 50/50/35 ms settle intervals without sleeping in the viewer
+// during a release or a new turn. Never run multiple phases to catch up.
+static Uint32 restore_wait(Uint32 now){
+    Uint32 interval=restoring==REST_FINAL?35:50, elapsed=now-restore_since;
+    return elapsed<interval?interval-elapsed:0;
+}
+static void restore_tick(rfbClient *c){
+    Uint32 now=SDL_GetTicks();
+    if(!restoring || restore_wait(now))return;
+    int x=px;
+    if(restoring==REST_NUDGE)
+        x=px==0?SDL_min(1,c->width-1):px-1;
+    absolute_at(c,x,py); // Do not overwrite the real anchor with the nudge.
+    restoring=restoring==REST_FINAL?REST_IDLE:restoring+1;
+    restore_since=now;
+}
+static void settle_before_click(rfbClient *c){
+    // Preserve the click-position guard for a real left/middle click only.
+    while(restoring){
+        Uint32 wait=restore_wait(SDL_GetTicks());
+        if(wait)SDL_Delay(wait);
+        restore_tick(c);
+    }
 }
 static void mouse_button(rfbClient *c,SDL_MouseButtonEvent b,int sticky){
     int down=b.type==SDL_MOUSEBUTTONDOWN;
-    if(down && restoring)restore(c);
+    if(down && restoring){
+        if(b.button==SDL_BUTTON_RIGHT){
+            // Re-grab now, not after three restore frames. Send any pinned
+            // anchor before the button: no absolute warp during the drag.
+            if(pinned)absolute_at(c,px,py);
+            restoring=REST_IDLE;
+        }else settle_before_click(c);
+    }
     if(down && !locked && !pinned)position(c,b.x,b.y);
     button(b.button,down);
     if(b.button==SDL_BUTTON_RIGHT)capture_mode(c,sticky);
@@ -219,7 +243,7 @@ int main(int argc,char **argv){
                 }
             }
         }
-        if(restoring && SDL_GetTicks()-released>=50)restore(c);
+        restore_tick(c);
         int ready=WaitForMessage(c,3000);
         if(ready<0 || (ready && !HandleRFBServerMessage(c)))break;
         if(dirty){

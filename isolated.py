@@ -67,7 +67,8 @@ class Remote(Controls):
         if code == k.BTN_LEFT:
             packet = struct.pack(">BBHH", 5, state, self.x, self.y)
         else:
-            symbols = {k.KEY_ESC: 0xff1b, k.KEY_ENTER: 0xff0d, k.KEY_SPACE: 32}
+            symbols = {k.KEY_ESC: 0xff1b, k.KEY_ENTER: 0xff0d, k.KEY_SPACE: 32,
+                       k.KEY_COMMA: 44, k.KEY_DOT: 46, k.KEY_LEFTSHIFT: 0xffe1}
             symbols.update({getattr(k, "KEY_"+c): ord(c.lower()) for c in "WASDER1234567"})
             packet = struct.pack(">BBxxI", 4, state, symbols[code])
         self.sock.sendall(packet)
@@ -148,7 +149,7 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
     def view(self):
         if not self.ready or any(p.poll() is not None for p in self.jobs):
             raise RuntimeError("Сессия завершилась. Перезапустите приложение, проверьте session.log")
-        if not hasattr(self, "viewer") or self.viewer.poll() is not None:
+        if getattr(self, "viewer", None) is None or self.viewer.poll() is not None:
             native = ROOT / "bee-camera"
             if native.is_file() and os.access(native, os.X_OK):
                 self.viewer = self.launch([str(native), str(self.address),
@@ -166,15 +167,29 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
                                        "-AcceptClipboard=0", str(self.address)], os.environ.copy())
             self.jobs.pop()
 
+    @staticmethod
+    def stop_process(process, timeout=2):
+        if process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"Процесс {process.pid} не завершился после остановки") from exc
+
     def close_viewer(self):
         viewer = getattr(self, "viewer", None)
-        if viewer and viewer.poll() is None:
-            viewer.terminate()
+        if viewer is not None:
+            self.stop_process(viewer, timeout=.25)
         self.viewer = None
 
     def shutdown(self):
-        self.close_viewer()
         if getattr(self,"attached",False):
+            self.close_viewer()
             instance = linked_games().get(self.address)
             if instance:
                 subprocess.run(["flatpak","kill",instance],check=True,timeout=8)
@@ -184,18 +199,29 @@ exec printf '%s' "$WAYLAND_DISPLAY" > "$BEE_DIR/display.tmp" && mv "$BEE_DIR/dis
         self.close()
 
     def close(self):
-        self.close_viewer()
         self.ready = False
-        for p in reversed(self.jobs):
-            if p.poll() is None:
-                p.terminate()
+        # A stuck child must not prevent unrelated children from being reaped.
+        # Keep failed handles for another Stop; surface the error to the caller.
+        errors = []
+        try:
+            try:
+                self.close_viewer()
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                errors.append(exc)
+            for child in reversed(self.jobs[:]):
                 try:
-                    p.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    p.kill()
-                    p.wait()
-        self.tmp.cleanup()
-        self.log.close()
+                    self.stop_process(child)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    errors.append(exc)
+                else:
+                    self.jobs.remove(child)
+        finally:
+            try:
+                self.tmp.cleanup()
+            finally:
+                self.log.close()
+        if errors:
+            raise errors[0]
 
 
 def wayvnc_game_socket(args):

@@ -1,0 +1,31 @@
+Bee Swarm Simulator character renders from the community Bee Swarm Simulator Wiki.
+The characters and game assets belong to their respective rights holders. These
+copies are resized for the NPC card with the original alpha retained. No runtime fetch.
+
+black-bear.png — Black Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/black-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/229763b67eede33502739488559f5454.webp
+
+brown-bear.png — Brown Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/brown-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/d8b53658aef2654b9796083e4de58495.webp
+
+mother-bear.png — Mother Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/mother-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/2ec3d2e7bebfb77184571dcb1e920664.webp
+
+panda-bear.png — Panda Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/panda-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/6c2f63401ca610b171161da3fa94807f.webp
+
+science-bear.png — Science Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/science-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/eff7772aa485a1baecee86f1b16592c4.webp
+
+polar-bear.png — Polar Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/polar-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/904c661977f8095f0655d8097630879f.webp
+
+dapper-bear.png — Dapper Bear
+Page: https://beeswarmsimulatorwiki.com/wiki/dapper-bear/index.html
+Image: https://wikiassets.net/roblox-bss-b41783/images/6d8ab60c820b81e77372131605cc0ad8.webp

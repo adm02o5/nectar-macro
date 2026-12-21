@@ -12,3 +12,11 @@ training/
 bee-camera
 .no-update
 .update.lock
+# Local game captures, player info and live diagnostics
+landing-diag-*/
+experiments/*/
+!experiments/pine_landing_v1/
+experiments/live-report-*.md
+
+diagnostics/
+!natro/routes.json

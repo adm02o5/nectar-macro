@@ -633,8 +633,12 @@ def sweep_back(io,cfg,frame,report):
             break
         io.hold("S",.21)
         io.hold("",.20)
-    for i in range(65):
+    from pads import pad_ahead
+    approached=False
+    # Also inspect the landing of the last D step before declaring failure.
+    for i in range(66):
         if i==31:
+            approached=False
             report("Повторная проверка от левого края")
             io.hold("S",.22)
             io.hold("",.25)
@@ -645,6 +649,26 @@ def sweep_back(io,cfg,frame,report):
             if hint(shot,"honey") or hint(shot,"idle"):
                 report("Свой улей подтверждён")
                 return
+        # At the rim the backpack can dominate row() even while the actual
+        # white disc is still ahead of us. Recheck before a short forward step.
+        if (not approached or i==65) and pad_ahead(shot):
+            io.hold("",.22)
+            check=frame()
+            if hint(check,"honey") or hint(check,"idle"):
+                return
+            if pad_ahead(check):
+                report("Вижу белый круг впереди • подхожу к центру площадки")
+                io.hold("W",.23)
+                io.hold("",.32)
+                approached=True
+                shot=frame()
+                if hint(shot,"honey") or hint(shot,"idle"):
+                    io.hold("",.24)
+                    shot=frame()
+                    if hint(shot,"honey") or hint(shot,"idle"):
+                        return
+        if i==65:
+            break
         y=row(shot)
         if i%3==0 and y is not None:
             if y>710:io.hold("S",.17)

@@ -113,3 +113,20 @@ def lane_height(frame):
             continue
         hits.append(y+.55*h)
     return float(np.median(hits)) if hits else None
+
+
+def pad_ahead(frame):
+    """A hive disc just ahead of the feet. Exclude the central backpack."""
+    top=cv2.cvtColor(frame[155:420,260:1020],cv2.COLOR_BGR2HSV)
+    gold=cv2.inRange(top,(14,105,115),(37,255,255))
+    if gold.mean()<60:return False
+    # The player can cover the middle of the disc. Look for an exposed
+    # white flank, then a gold rim immediately below that same flank.
+    for x in (336,785):
+        strip=cv2.cvtColor(frame[420:825,x:x+160],cv2.COLOR_BGR2HSV)
+        white=cv2.inRange(strip,(0,0,190),(179,50,255))
+        rim=cv2.inRange(strip,(14,105,115),(37,255,255))
+        valid=((white[42:192].mean(axis=0)>130)&(rim[252:355].mean(axis=0)>125))
+        if valid.sum()>=48 and white[245:360].mean()<65:
+            return True
+    return False

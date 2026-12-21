@@ -51,3 +51,26 @@ class HiveLane(unittest.TestCase):
         self.assertTrue(460<pads.row(f)<720)
         self.assertIsNone(pads.lane_height(f))
         self.assertTrue(520<pads.lane_height(self.lane)<660)
+
+    def test_disc_requires_gold_hive_wall_and_exposed_rim(self):
+        f=self.blank.copy()
+        f[155:420,260:1020]=(10,175,235)
+        f[420:656,785:945]=242
+        f[656:825,785:945]=(10,175,235)
+        self.assertTrue(pads.pad_ahead(f))
+        f[656:825]=0
+        self.assertFalse(pads.pad_ahead(f))
+        f[420:656,785:945]=0
+        f[480:720,425:781]=250
+        self.assertFalse(pads.pad_ahead(f))
+
+    def test_sweep_inspects_last_step_and_approaches_a_confirmed_disc(self):
+        io=Mock()
+        shots=iter([self.blank]*66+[self.lane,self.lane.copy(),self.edge,self.edge.copy()])
+        with patch("pads.row",return_value=600), \
+             patch("pads.pad_ahead",side_effect=lambda f:bool(f[581,335,0])), \
+             patch("pine.hint",side_effect=lambda f,k:bool(f[355,460,1])):
+            pine.sweep_back(io,{},lambda:next(shots),Mock())
+        self.assertEqual(io.hold.call_args_list.count(call('D',.26)),34)
+        self.assertEqual(io.hold.call_args_list.count(call('W',.23)),1)
+        self.assertFalse(any(c.args[0] in ('ESC','R','ENTER','E') for c in io.hold.call_args_list))

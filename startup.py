@@ -153,7 +153,7 @@ def try_claim(io,shot,slot,report):
             report(f"Улей занят персонажем • расчётный номер {slot}")
             return True
         if attempt==29:
-            if pine.empty(f) and not pine.hint(f,"stop"):
+            if not pine.hint(f,"stop") or pine.empty(f):
                 break
             report("Жду завершения переработки у нового улья • без движения")
     raise RuntimeError("Нажал E, но игра не подтвердила выбор улья")

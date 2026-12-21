@@ -503,7 +503,7 @@ def retreat_slab(io,frame,report):
 
 
 def search(io,cfg,frame,report):
-    from pads import facing_row,slab_edge,lane_height
+    from pads import facing_row,slab_edge,lane_height,club_pad
     report("Ищу свой улей вдоль ряда")
     crossed=False
     recovered = False
@@ -512,6 +512,7 @@ def search(io,cfg,frame,report):
     gap_passed = False
     repeat_gap = False
     lane_reached = False
+    club_seen = False
     for key,count in [("A",20),("D",24)]:
         previous = None
         blocked = 0
@@ -523,6 +524,22 @@ def search(io,cfg,frame,report):
                 check=frame()
                 if hint(check,"honey") or hint(check,"idle"):
                     return
+            # The CLUB dispenser is past hive 1. Its green letters and bees
+            # looked like flowers, sending the meadow detour into a wall.
+            if key=="A" and club_pad(shot):
+                io.hold("",.24)
+                confirm=frame()
+                if hint(confirm,"honey") or hint(confirm,"idle"):
+                    return
+                if club_pad(confirm):
+                    report("CLUB • левый край ряда, проверяю площадки вправо")
+                    club_seen=True
+                    break
+            if key=="D" and club_seen and club_pad(shot):
+                if i>=5:
+                    raise RuntimeError("Не удалось покинуть площадку CLUB. Остановка без Reset")
+                io.hold("D",.36)
+                continue
             if not gap_passed and hive_gap(shot):
                 gap_passed=True
                 lane_reached=retreat_gap(io,frame,report)
@@ -532,7 +549,7 @@ def search(io,cfg,frame,report):
             if not crossed and meadow(shot) and scene.predict(shot)[0]!="hive" and not facing_row(shot):
                 # A side view of grass and airborne bees beside the pads can
                 # resemble the meadow. A second crossing needs a fence.
-                if lane_reached and cfg.get("return_to_hive")!=BACK and not field_fence(shot):
+                if (club_seen or (lane_reached and cfg.get("return_to_hive")!=BACK)) and not field_fence(shot):
                     report("У ряда нет ограды • продолжаю проверку площадок")
                 else:
                     crossed=True

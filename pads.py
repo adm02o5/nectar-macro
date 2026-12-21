@@ -130,3 +130,21 @@ def pad_ahead(frame):
         if valid.sum()>=48 and white[245:360].mean()<65:
             return True
     return False
+
+
+def club_pad(frame):
+    """Green lettering on white beside the red and blue panels at the left end."""
+    for side in (slice(0,550),slice(730,1280)):
+        h,s,v=cv2.split(cv2.cvtColor(frame[210:890,side],cv2.COLOR_BGR2HSV))
+        panel=(s[:300]>75)&(v[:300]>48)
+        blue=((h[:300]>96)&(h[:300]<125)&panel)
+        red=(((h[:300]<9)|(h[:300]>174))&panel)
+        if blue.sum()<1600 or red.sum()<1600:
+            continue
+        white=(s[235:]<46)&(v[235:]>182)
+        green=(h[235:]>53)&(h[235:]<83)&(s[235:]>64)&(v[235:]>143)
+        # Green letters are bounded by white on both sides, unlike grass.
+        enclosed=green[:,32:-32]&white[:,:-64]&white[:,64:]
+        if white.mean()>.23 and enclosed.sum()>900:
+            return True
+    return False

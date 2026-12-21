@@ -1,5 +1,6 @@
 """Fresh Bee Swarm join only. The spawn pad faces hive 4 at 1280×1040."""
 import struct
+import cv2
 import movespeed
 import pine
 import vision
@@ -27,7 +28,23 @@ def spawn(frame):
     # Require the starting pad and two neighbours, even with one occluded.
     centers = movespeed.plates(frame)
     hits = [any(abs(x-target)<55 for x in centers) for target in (165,400,640,875,1105)]
-    return hits[2] and sum(hits)>=3
+    if hits[2] and sum(hits)>=3:
+        return True
+    # At night the lower halves of the discs fall below the normal threshold.
+    # Require four separate, aligned tops at the expected pitch before moving.
+    mask=cv2.inRange(frame[376:427],(178,)*3,(255,)*3)
+    boxes=sorted(cv2.boundingRect(c) for c in cv2.findContours(
+        mask,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0])
+    discs=[(x+w/2,y+h/2) for x,y,w,h in boxes
+           if 89<=w<=154 and 16<=h<=36 and 2<=y<=13 and
+           mask[y:y+h,x:x+w].mean()>115]
+    for i in range(len(discs)-3):
+        group=discs[i:i+4]
+        if (any(abs(x-640)<26 for x,y in group)
+                and max(y for x,y in group)-min(y for x,y in group)<5
+                and all(215<b[0]-a[0]<255 for a,b in zip(group,group[1:]))):
+            return True
+    return False
 
 
 def claim(io, cfg, capture, report):

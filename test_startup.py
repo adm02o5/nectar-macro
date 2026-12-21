@@ -47,3 +47,15 @@ class JoinTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"Claim Hive"):
             startup.rescan(io,lambda:"trade",6,1,Mock())
         self.assertFalse(any(c.args[0]=="E" for c in io.hold.call_args_list))
+
+
+class NightSpawnTest(unittest.TestCase):
+    def test_dim_discs_need_four_aligned_tops_including_center(self):
+        f=np.zeros((1040,1280,3),np.uint8)
+        for x in (405,640,875,1110):
+            f[383:405,x-55:x+55]=190
+        self.assertTrue(startup.spawn(f))
+        f[:,1050:]=0
+        self.assertFalse(startup.spawn(f))
+        f[388:410,1055:1165]=190
+        self.assertFalse(startup.spawn(f))

@@ -74,3 +74,21 @@ class HiveLane(unittest.TestCase):
         self.assertEqual(io.hold.call_args_list.count(call('D',.26)),34)
         self.assertEqual(io.hold.call_args_list.count(call('W',.23)),1)
         self.assertFalse(any(c.args[0] in ('ESC','R','ENTER','E') for c in io.hold.call_args_list))
+
+    def test_club_turns_back_to_hives_instead_of_crossing_grass(self):
+        club=self.blank.copy()
+        club[270:390,60:190]=(170,100,20)
+        club[270:390,190:320]=(20,20,175)
+        club[500:870,10:525]=255
+        club[545:730,90:115]=(75,210,70)
+        self.assertTrue(pads.club_pad(club))
+        self.assertFalse(pads.club_pad(self.lane))
+        io=Mock()
+        feed=iter([club,club.copy(),club.copy(),self.edge,self.edge])
+        with patch("pine.hint",side_effect=lambda f,k:f is self.edge), \
+             patch("pine.meadow",return_value=True),patch("pine.cross_meadow") as cross:
+            pine.search(io,{"return_to_hive":pine.BACK},lambda:next(feed),Mock())
+        cross.assert_not_called()
+        self.assertEqual([c.args for c in io.hold.call_args_list if c.args[0]],[("D",.36)])
+        club[270:390]=0
+        self.assertFalse(pads.club_pad(club))

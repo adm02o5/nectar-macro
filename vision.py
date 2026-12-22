@@ -1,4 +1,5 @@
 import subprocess
+from itertools import chain
 import cv2
 import numpy as np
 
@@ -131,6 +132,14 @@ HUD=np.load(Path(__file__).with_name("hud.npy"))
 HONEY_LABEL=np.load(Path(__file__).with_name("labels.npz"))["honey"]
 _cached=None
 
+# Capture normalizes the client to 1280×1040 before detection. At the two
+# supported extremes, one-pixel-native UI text falls outside the old grid.
+# Test coupled width/height hypotheses, not a larger Cartesian search space.
+_CLIENT_SCALES = tuple((1280/w,1040/h) for w,h in
+                       ((3840,2160),(2560,1440),(1920,1080),(1600,900),
+                        (1366,768),(1280,720),(1024,768),(800,600),(640,480),
+                        (640,520)))
+
 
 def _match(gray, label, sx, sy, left, right, top=0, bottom=155):
     template=cv2.resize(label,None,fx=sx,fy=sy,interpolation=cv2.INTER_AREA)
@@ -161,12 +170,18 @@ def check_game(f):
     gray=cv2.cvtColor(f[:155],cv2.COLOR_BGR2GRAY)
     p,x,y=_match(gray,HUD,1.,1.,630,699,19,63)
     if p>=.85 and abs(x-669)<=1 and abs(y-40.5)<=1:
-        return f
+        # Even the fast path must prove BOTH labels; a Pollen-shaped icon alone
+        # is not permission to move. Restrict Honey to its known position.
+        h,u,v=_match(gray,HONEY_LABEL,1.,1.,337,401,19,63)
+        if h>=.62 and abs(x-u-300)<=2 and abs(y-v)<=2:
+            return f
+    if gray.max()==gray.min():
+        raise RuntimeError("Верх кадра Roblox однотонный: меток Honey и Pollen не видно")
     match=_anchors(gray,*_cached) if _cached else None
     if not match:
-        candidates=(_anchors(gray,sx,sy)
-                    for sx in (.28,.32,.37,.4,.45,.5,.6,.7,.8,.9,1.,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8)
+        grid=((sx,sy) for sx in (.28,.32,.37,.4,.45,.5,.6,.7,.8,.9,1.,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8)
                     for sy in (.54,.65,.72,.8,.9,1.,1.1,1.2,1.35,1.5,1.65,1.8))
+        candidates=(_anchors(gray,sx,sy) for sx,sy in chain(_CLIENT_SCALES,grid))
         match=max(filter(None,candidates),default=None)
     if not match:
         raise RuntimeError("Не вижу Honey и Pollen. Проверьте язык и масштаб окна Roblox")

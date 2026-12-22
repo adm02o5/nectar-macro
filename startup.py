@@ -1,5 +1,6 @@
 """Fresh Bee Swarm join only. The spawn pad faces hive 4 at 1280×1040."""
 import struct
+import time
 import cv2
 import movespeed
 import pine
@@ -47,37 +48,71 @@ def spawn(frame):
     return False
 
 
+HUD_TIMEOUT = 90.
+
+
+def wait_for_hud(io, cfg, capture, report):
+    """Wait for two verified labels. No keyboard/mouse actions on rejected frames."""
+    start = time.monotonic()
+    deadline = start + HUD_TIMEOUT
+    next_status = start
+    capture_errors = 0
+    last = "Кадр ещё не получен"
+    report("Проверяю интерфейс Bee Swarm: нужны метки Honey и Pollen…")
+    for _ in range(180):
+        before = time.monotonic()
+        left = deadline - before
+        if left <= 0:
+            break
+        delay = min(.5, left)
+        # hold("") is interruptible by Stop and suspends on the user's pause.
+        # Don't charge time spent paused here against the HUD recognition budget.
+        io.hold("", delay)
+        now = time.monotonic()
+        deadline += max(0., now - before - delay)
+        if now >= deadline:
+            break
+        try:
+            raw = capture()
+        except RuntimeError as exc:
+            last = f"Захват Roblox: {exc}"
+            capture_errors += 1
+            if capture_errors >= 13 or ((cfg.get("background") or cfg.get("hide_game"))
+                                        and io.session.pending is not None
+                                        and io.session.pending.is_alive()):
+                raise
+        else:
+            capture_errors = 0
+            try:
+                frame = vision.check_game(raw)
+            except RuntimeError as exc:
+                last = f"Кадр получен: {exc}"
+            else:
+                if time.monotonic() < deadline:
+                    return frame
+                break
+        now = time.monotonic()
+        if now >= next_status:
+            elapsed = max(0, min(int(HUD_TIMEOUT), int(HUD_TIMEOUT - (deadline - now))))
+            report(f"{elapsed}/{int(HUD_TIMEOUT)} с • {last}")
+            next_status = now + 5.
+    raise RuntimeError(f"Интерфейс Bee Swarm не подтверждён: {last}. "
+                       "Проверьте, что в открытом окне игры видны Honey и Pollen на английском. "
+                       "Для повторной проверки нажмите Старт.")
+
+
 def claim(io, cfg, capture, report):
     order = slots(cfg["hive"])
     scale = 28 / float(cfg["speed"])
     if not .4 <= scale <= 2:
         raise ValueError("Некорректная базовая скорость маршрута")
-    report("Проверяю интерфейс Bee Swarm…")
-    for _ in range(180):
-        io.hold("", .5)
-        try:
-            frame = capture()
-        except RuntimeError as exc:
-            if _ == 0 or _ % 20 == 0:
-                report(f"Захват Roblox • {exc}")
-            if _ >= 12 or (cfg.get("hide_game") and io.session.pending is not None and io.session.pending.is_alive()):
-                raise
-            continue
-        try:
-            frame = vision.check_game(frame)
-        except RuntimeError as exc:
-            if _ in (4, 30, 90):
-                report(f"Кадр получен • {exc}")
-            continue
-        if cfg.get("hide_game"):
-            verify_hidden(io,capture,report)
-        if pine.hint(frame,"idle") or pine.hint(frame,"honey"):
-            report("Персонаж уже у своего улья")
-            return None if preference(cfg["hive"]) == "auto" else preference(cfg["hive"])
-        report("Интерфейс Bee Swarm распознан")
-        break
-    else:
-        raise RuntimeError("Не вижу Honey и Pollen. Выберите английский интерфейс и обычное окно Roblox")
+    frame = wait_for_hud(io, cfg, capture, report)
+    if cfg.get("hide_game"):
+        verify_hidden(io,capture,report)
+    if pine.hint(frame,"idle") or pine.hint(frame,"honey"):
+        report("Персонаж уже у своего улья")
+        return None if preference(cfg["hive"]) == "auto" else preference(cfg["hive"])
+    report("Интерфейс Bee Swarm распознан")
     io.hold("", 3)
     def shot():
         io.wait()

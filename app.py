@@ -249,11 +249,11 @@ class App(tk.Tk):
             self.bar["value"] = float(self.percent.get().rstrip("%"))
             return
         if text.startswith(("Старт", "Скорость", "Улей", "Поле", "Пушка", "Возврат",
-                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди")):
+                            "Пешком", "Ищу", "Вижу", "Нет движения", "Ошибка", "Цикл", "Шкала", "Лимит", "Порог заполнения", "Задача в очереди", "Проверяю интерфейс", "Интерфейс Bee Swarm", "Пауза •")) or "с • Кадр получен:" in text or "с • Захват Roblox:" in text:
             try:
-                trace = ROOT / "route.log"
+                trace = DATA / "route.log"
                 if trace.exists() and trace.stat().st_size > 256000:
-                    trace.replace(ROOT / "route.previous.log")
+                    trace.replace(DATA / "route.previous.log")
                 with trace.open("a", encoding="utf-8") as out:
                     print(time.strftime("%Y-%m-%d %H:%M:%S"), text, file=out)
             except OSError:

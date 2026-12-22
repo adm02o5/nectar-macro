@@ -17,6 +17,9 @@ from movement import Controls, k
 from updater import DATA
 
 
+WINDOW_CAPTURE_TIMEOUT = 2.0
+
+
 def existing_session():
     return None
 
@@ -138,10 +141,10 @@ class Session:
             return False
         return True
 
-    def hidden_capture(self,hwnd):
+    def window_capture(self,hwnd):
         # PrintWindow can block in the client. Never block F3 or start a queue of calls.
         if self.pending is not None and self.pending.is_alive():
-            raise RuntimeError("Roblox не отвечает на запрос кадра")
+            raise RuntimeError("Roblox не отвечает на запрос кадра. Попробуйте обычный режим без фона и скрытия.")
         result=queue.Queue(1)
         def read():
             try:
@@ -150,9 +153,9 @@ class Session:
                 result.put(exc)
         self.pending=threading.Thread(target=read,daemon=True)
         self.pending.start()
-        self.pending.join(2)
+        self.pending.join(WINDOW_CAPTURE_TIMEOUT)
         if self.pending.is_alive():
-            raise RuntimeError("Roblox не отвечает после скрытия")
+            raise RuntimeError("Время захвата окна Roblox истекло. Отключите фон и скрытие и повторите запуск.")
         value=result.get_nowait()
         if isinstance(value,Exception):
             raise value
@@ -165,7 +168,7 @@ class Session:
     def _capture(self):
         if self.background:
             hwnd=self.target()
-            frame=self.hidden_capture(hwnd) if self.hidden else background.capture(hwnd)
+            frame=self.window_capture(hwnd)
             if self.hidden:
                 if gui.IsWindowVisible(hwnd):
                     raise RuntimeError("Roblox снова показал окно. Скрытый режим остановлен")
@@ -184,12 +187,15 @@ class Session:
 
 
 class Remote(Controls):
-    def __init__(self, path, stack, session):
+    def __init__(self, path, stack, session, report=None):
         self.session = session
+        self.report = report
         self.done = False
         self.down = set()
         self.lock = threading.RLock()
         self.active = threading.Event()
+        # Do not let the GUI unpause an already lost focus or an F2 press.
+        self.active.set()
         self.keys = self.mouse = self
         self.worker = threading.Thread(target=self.listen, daemon=True)
         self.worker.start()
@@ -210,6 +216,17 @@ class Remote(Controls):
                 time.sleep(.025)
         finally:
             self.stop()
+
+    def wait(self):
+        # Log from the waiting worker: this follows the HUD status, not just
+        # the listener's first focus event, which can occur before claim().
+        if not self.active.wait(.25):
+            if self.report is not None:
+                hint = "Разверните Roblox, если он свёрнут" if self.session.background else "Сделайте окно Roblox активным"
+                self.report(f"Пауза • {hint}. F1: продолжить, F3: остановить.")
+            self.active.wait()
+        if self.done:
+            raise SystemExit
 
     def write(self, kind, code, state):
         if self.session.background:

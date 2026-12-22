@@ -25,3 +25,41 @@ class WindowsTests(unittest.TestCase):
             r.write(1,k.KEY_W,0)
             self.assertEqual(key.call_count,2)
             self.assertEqual(key.call_args.args[2],c.KEYEVENTF_KEYUP)
+
+    def test_paused_startup_explains_focus_without_input_then_stops(self):
+        import threading
+        import startup
+
+        r=Remote.__new__(Remote)
+        r.session=Mock(background=False)
+        r.active=threading.Event()
+        r.done=False
+        r.lock=threading.RLock()
+        r.down=set()
+        r.keys=r.mouse=r
+        pause_seen=threading.Event()
+        messages=[]
+        def report(message):
+            messages.append(message)
+            if "F1" in message and "F3" in message:
+                pause_seen.set()
+        r.report=report
+        capture=Mock()
+        def run():
+            try:
+                startup.claim(r,{"hive":2,"speed":28},capture,report)
+            except SystemExit:
+                pass
+        t=threading.Thread(target=run, daemon=True)
+        with patch.object(r,"write") as send:
+            t.start()
+            try:
+                self.assertTrue(pause_seen.wait(2), messages)
+                self.assertIn("окно Roblox активным", messages[-1])
+                capture.assert_not_called()
+                send.assert_not_called()
+            finally:
+                r.stop()
+                t.join(2)
+            self.assertFalse(t.is_alive())
+            send.assert_not_called()

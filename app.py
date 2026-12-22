@@ -427,11 +427,10 @@ class App(tk.Tk):
                 else:
                     self.events.put("Фон • переключитесь в браузер, не сворачивая Roblox")
             with ExitStack() as stack:
-                io = Remote(cfg["keyboard"], stack, self.session)
+                io = Remote(cfg["keyboard"], stack, self.session, self.events.put)
                 self.io = io
                 if self.cancel.is_set():
                     return
-                io.active.set()
                 if cfg["hide_game"] and (inspect or not self.join_pending):
                     vision.check_game(self.session.capture())
                     startup.verify_hidden(io,self.session.capture,self.events.put)

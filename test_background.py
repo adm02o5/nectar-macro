@@ -64,3 +64,41 @@ class Focus(unittest.TestCase):
             s.track(frame+20)
             with self.assertRaises(RuntimeError):
                 s.track(frame+20)
+
+    def test_background_capture_timeout_is_single_flight(self):
+        import threading
+        from unittest.mock import Mock, sentinel
+
+        # A non-minimized but backgrounded window may hang in PrintWindow too.
+        # Neither mode may queue more threads or fall back to desktop capture.
+        for hidden in (False, True):
+            with self.subTest(hidden=hidden):
+                s=Session()
+                s.background=True
+                s.hidden=hidden
+                release=threading.Event()
+                def blocked(hwnd):
+                    release.wait(5)
+                    return sentinel.expired
+                with patch.object(s,"target",return_value=42), \
+                     patch("isolated.WINDOW_CAPTURE_TIMEOUT",.05), \
+                     patch("background.capture",Mock(side_effect=blocked)) as read, \
+                     patch("isolated.mss.mss") as desktop, \
+                     patch.object(gui,"IsWindowVisible",return_value=not hidden), \
+                     patch.object(s,"track"):
+                    try:
+                        with self.assertRaisesRegex(RuntimeError,"Время захвата"):
+                            s.capture()
+                        with self.assertRaisesRegex(RuntimeError,"не отвечает"):
+                            s.capture()
+                        read.assert_called_once_with(42)
+                        desktop.assert_not_called()
+                    finally:
+                        release.set()
+                        if s.pending is not None:
+                            s.pending.join(2)
+                    # A late frame is stale; require a new read instead.
+                    read.side_effect=None
+                    read.return_value=sentinel.fresh
+                    self.assertIs(s.capture(),sentinel.fresh)
+                    desktop.assert_not_called()

@@ -1,27 +1,49 @@
 <p align="center">
-  <img src="docs/nectar-banner.svg" alt="Nectar Macro — Bee Swarm Simulator на Linux" width="100%">
+  <a href="https://github.com/adm02o5/nectar-macro"><img src="bubble.png" alt="Bubble Bee" width="100"></a>
+</p>
+<h1 align="center">Nectar Macro</h1>
+<p align="center">Bee Swarm Simulator · Linux с Wayland и Sober · Windows 11</p>
+<p align="center">
+  <a href="#установка"><strong>Установить на Linux</strong></a> ·
+  <a href="https://github.com/adm02o5/nectar-macro/releases/latest"><strong>Скачать для Windows</strong></a> ·
+  <a href="#первый-запуск">Первый запуск</a> ·
+  <a href="#диагностика-маршрутов">Диагностика</a>
 </p>
 
-**Сбор пыльцы, возврат к своему улью и переработка в мёд.** Можно собрать очередь полей, следить за игрой из окна просмотра и брать задания у медведей. Проект экспериментальный.
+Выберите поля, задайте порог заполнения рюкзака и нажмите **Старт**. Макрос собирает пыльцу и на полях с обратным маршрутом возвращается к улью для переработки. За игрой можно следить на вкладке **Статус**.
 
-**Windows 11 x64** · [Скачать NectarMacro.exe](https://github.com/adm02o5/nectar-macro/releases/latest/download/NectarMacro.exe) · [Portable ZIP](https://github.com/adm02o5/nectar-macro/releases/latest/download/NectarMacro-Portable.zip) · [Инструкция и код для Windows](https://github.com/adm02o5/nectar-macro/tree/windows)
+| Платформа | Установка и загрузка |
+| --- | --- |
+| **Linux** | [Arch и CachyOS](#установка) · [Другие дистрибутивы](packaging/README.md) |
+| **Windows 11 x64** | [Скачать EXE](https://github.com/adm02o5/nectar-macro/releases/latest/download/NectarMacro.exe) · [Portable ZIP](https://github.com/adm02o5/nectar-macro/releases/latest/download/NectarMacro-Portable.zip) · [Инструкция для Windows](https://github.com/adm02o5/nectar-macro/tree/windows#readme) |
 
-В ветке `main` находится версия для Linux. Результаты пробегов в Sober относятся только к Linux.
+## Интерфейс NectarAI
 
-[Как установить](#установка) · [Первый запуск](#первый-запуск) · [Что проверено](#что-проверено) · [Подробная инструкция](README.txt)
+На вкладке **Сбор** видно, в каком порядке макрос посетит поля и для каких из них есть путь к улью. Справа можно поменять схему движения и общие лимиты.
 
-## Как это выглядит
+![Очередь из четырёх полей с выбранным Pine Tree Forest, автоматическим выбором улья и схемой Squares](docs/screenshots/nectarai-gather.webp)
 
-![Главное окно Nectar Macro: выбор поля, очередь сбора и журнал](docs/screenshots/gather.webp)
+| Квесты и ИИ | Диагностика маршрутов |
+| --- | --- |
+| [![Выбор Black Bear и кнопки работы с заданиями](docs/screenshots/nectarai-quests.webp)](docs/screenshots/nectarai-quests.webp) | [![Настройка серии из десяти коротких проверок Pine Tree Forest](docs/screenshots/nectarai-diagnostics.webp)](docs/screenshots/nectarai-diagnostics.webp) |
+| Выберите медведя, проверьте доступность подхода и откройте журнал заданий. | Проверьте одно поле, очередь или все маршруты. Отчёты остаются на компьютере. |
 
-<p>
-  <img src="docs/screenshots/quests.webp" width="58%" alt="Вкладка квестов с карточками медведей">
-  <img src="docs/screenshots/pine-tree.webp" width="38%" alt="Кадр из живого теста в Pine Tree Forest: персонаж среди синих цветов">
-</p>
+<details>
+<summary>События и мобы</summary>
 
-*Слева: вкладка квестов. Справа: реальный кадр из прогона Pine Tree Forest в Sober.*
+Знак «!» рядом с целью означает, что маршрут ещё не задан. Для доступных целей можно настроить интервал и задержку первого посещения.
+
+| События | Мобы |
+| --- | --- |
+| [![Выбор события Mondo Chick](docs/screenshots/nectarai-events.webp)](docs/screenshots/nectarai-events.webp) | [![Список мобов и настройки Ladybug](docs/screenshots/nectarai-mobs.webp)](docs/screenshots/nectarai-mobs.webp) |
+
+</details>
+
+На скриншотах показана разрабатываемая версия NectarAI для Linux. В опубликованных версиях расположение кнопок и выбор маршрутов могут отличаться.
 
 ## Что проверено
+
+Результаты ниже относятся к предыдущим прогонам в Sober на Linux. Полный цикл новой версии NectarAI в игре ещё не подтверждён.
 
 | Поле или задача | Результат в Sober |
 | --- | --- |
@@ -64,7 +86,7 @@ cd nectar-macro
 
 1. Войди в Roblox через Sober, затем закрой Sober перед запуском макроса.
 2. Во вкладке «Система» выбери физическую клавиатуру для горячих клавиш.
-3. Начни с одного цикла Pine Tree Forest. В разделе «Просмотр игры» нажми «Показать игру», чтобы следить за сбором и возвратом.
+3. Для короткой проверки открой «Диагностика», выбери Pine Tree Forest, одну попытку и 20 секунд сбора. Нажми «Запустить серию». Обычная кнопка «Старт» повторяет сбор до остановки.
 
 | `F1` | `F2` | `F3` |
 | :---: | :---: | :---: |

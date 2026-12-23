@@ -72,12 +72,12 @@ class PanelLayout(unittest.TestCase):
     def test_settings_github_opens_project_url(self):
         with patch("app.webbrowser.open",return_value=True) as open_url:
             self.panel.github_btn.invoke()
-        open_url.assert_called_once_with("https://github.com/adm02o5/nectar-macro",new=2)
+        open_url.assert_called_once_with("https://github.com/adm02o5/nectar-macro#readme",new=2)
 
     def test_settings_github_displays_url_without_browser(self):
         with patch("app.webbrowser.open",return_value=False), patch("app.messagebox.showinfo") as info:
             self.panel.github_btn.invoke()
-        info.assert_called_once_with("GitHub","https://github.com/adm02o5/nectar-macro",parent=self.panel)
+        info.assert_called_once_with("GitHub","https://github.com/adm02o5/nectar-macro#readme",parent=self.panel)
 
     def test_queue_buttons_and_shared_editor_settings(self):
         p,g = self.panel,self.panel.gather

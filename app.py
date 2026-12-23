@@ -29,7 +29,7 @@ import startup
 
 ROOT = main.ROOT
 CONFIG = ROOT / "config.json"
-PROJECT_URL = "https://github.com/adm02o5/nectar-macro"
+PROJECT_URL = "https://github.com/adm02o5/nectar-macro#readme"
 from gather_panel import Gather
 from guide import Guide
 from onboarding import Tour

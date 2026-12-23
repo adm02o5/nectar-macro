@@ -56,6 +56,8 @@ class App(tk.Tk):
         self.fields = {}
         self.status = tk.StringVar(value="Готов к запуску")
         self.percent = tk.StringVar(value="—")
+        self.shadow_enabled = tk.BooleanVar(value=True)
+        self.shadow_status = tk.StringVar(value="Новая нейронка: наблюдение после Старта. Движение — штатный макрос.")
         self.ready = tk.BooleanVar(value=self.cfg["calibrated"])
         style(self)
         self.geometry("1104x804")
@@ -223,6 +225,11 @@ class App(tk.Tk):
         text(feed,variable=self.live.note,size=9,fg=INK,width=25).pack(anchor="w")
         self.view_btn = action(game,"Просмотр игры",lambda:self.tabs.select(self.live.page))
         self.view_btn.pack(side="left",padx=(0,6))
+        shadow = tk.Frame(parent,bg=PANEL)
+        shadow.grid(row=1,column=0,columnspan=3,sticky="ew",pady=(5,0))
+        self.shadow_box = ttk.Checkbutton(shadow,text="Новый NectarAI · наблюдение",variable=self.shadow_enabled)
+        self.shadow_box.pack(side="left",padx=(0,8))
+        text(shadow,variable=self.shadow_status,fg=GOLD,size=9,wraplength=800).pack(side="left",fill="x",expand=True)
 
     def _log_console(self):
         box = card(self,pad=6)
@@ -241,6 +248,9 @@ class App(tk.Tk):
         return box
 
     def write(self, text):
+        if text.startswith("NectarAI SHADOW • "):
+            self.shadow_status.set(text.removeprefix("NectarAI SHADOW • "))
+            return
         if text.startswith(("Не удалось прочитать рюкзак","Ошибка • Рюкзак","Старт •")):
             self.percent.set("—")
             self.bar["value"]=0
@@ -357,6 +367,10 @@ class App(tk.Tk):
                 self.diagnostics.begin(cfg, diagnostic)
             except OSError as exc:
                 return messagebox.showerror("Диагностика",str(exc))
+        # Observer switch is per-run only: it is not saved in the player config.
+        cfg = {**cfg, "_shadow_enabled": bool(self.shadow_enabled.get()) and not inspect}
+        self.shadow_status.set("Ожидаю уже захваченный кадр • не управляет движением" if cfg["_shadow_enabled"] else "Новая нейронка выключена")
+        self.shadow_box.configure(state="disabled")
         self.cancel.clear()
         self.running_quests = not inspect and cfg.get("quest_mode",False)
         self.busy = True
@@ -524,6 +538,8 @@ class App(tk.Tk):
             elif item is None:
                 self.quests.reload()
                 self.busy = False
+                self.shadow_box.configure(state="normal")
+                self.shadow_status.set("Новая нейронка: наблюдение после Старта. Движение — штатный макрос.")
                 self.diagnostics.refresh()
                 self.status.set("Готов к запуску")
                 for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
@@ -554,6 +570,13 @@ def run():
             assert quest_panel.load_portrait(a,"Black Bear") is not None
             assert quests.black_route(6)[1]==["D",1.68]
             assert a.hide_game.get() is not None
+            # Both frozen packaging modes exercise the same pure advisory path with no Roblox.
+            import shadow_advisory
+            import nectarai
+            import numpy as np
+            assert a.shadow_enabled.get() and a.shadow_box.winfo_exists()
+            assert set(nectarai.score(np.zeros((1040,1280,3), np.uint8))) == {"pine", "row", "occlusion"}
+            assert shadow_advisory.smoke()
             # Exercise packaged data and both route modes without opening Roblox.
             assert len(natro_routes.catalog()) == 91
             assert (ROOT/"natro"/"LICENSE.md").is_file()

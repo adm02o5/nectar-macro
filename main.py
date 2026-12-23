@@ -12,6 +12,7 @@ import natro_routes
 from plans import Schedule, validate
 from tasks.routes import movement, PATTERNS
 from tasks.routes import gather, route
+from shadow_advisory import Monitor
 
 ROOT = Path(__file__).resolve().parent
 
@@ -64,6 +65,12 @@ def convert(io, cfg, frame, honey, report=print):
 
 
 def run(io, cfg, honey, report=print, env=None):
+    # A display-only monitor is scoped to this run. It never authorizes input.
+    with Monitor(report, enabled=bool(cfg.get("_shadow_enabled", False))) as shadow:
+        return _run(io, cfg, honey, report, env, shadow)
+
+
+def _run(io, cfg, honey, report, env, shadow):
     diag = cfg.get("_diagnostic")
     probe = cfg.get("_landing_probe")
     if probe is not None and not probe.matches_env(env):
@@ -73,7 +80,12 @@ def run(io, cfg, honey, report=print, env=None):
         io.wait()
         for attempt in range(5):
             try:
-                return vision.check_game(vision.capture(cfg["output"], env))
+                shot = vision.check_game(vision.capture(cfg["output"], env))
+                try:
+                    shadow.offer(shot, "Игровой кадр")
+                except Exception:
+                    pass  # An advisory failure must not stop or change the route.
+                return shot
             except (RuntimeError, subprocess.TimeoutExpired):
                 if attempt==4:
                     raise

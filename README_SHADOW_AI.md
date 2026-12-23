@@ -1,0 +1,7 @@
+# Experimental NectarAI observer
+
+The new optional **Новый AI · наблюдение** checkbox is enabled by default in the macro UI. After a manual Start, it reads already acquired game frames, at most once per three seconds, in a single bounded background worker. It displays the prior binary row estimate, preceding research class and revised three-class descriptor (row, one visible hive feature, no row, or abstain). It does not capture extra frames, grant ownership, alter steering, control the keyboard, or change any return/Reset/interaction gate. Disabling the checkbox before Start disables the new observer for that run.
+
+Five fixed numerical model heads are checked by SHA-256 at inference startup. Only runtime descriptors, weights and tests are included; no source game screenshots, player identifiers, logs, local recording manifests or training archives. All model weights are small numeric arrays. The implementation uses native Python/NumPy/OpenCV without a GPU requirement. This experimental model was selected on grouped development recordings, where exact descriptions rose from 130/175 to 133/175; true/false row confirmations remained 101/3. Retrospective external descriptions rose from 11/28 to 12/28; this does not establish full live reliability. No claim is made that the new model solved navigation or owns a particular hive.
+
+Offline test: `python -B -m unittest test_shadow_runtime`. Source code and weights shipped as a local build; no upload or network inference is required.

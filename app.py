@@ -53,6 +53,8 @@ class App(tk.Tk):
         self.fields = {}
         self.status = tk.StringVar(value="Готов к запуску")
         self.percent = tk.StringVar(value="—")
+        self.shadow_enabled = tk.BooleanVar(value=True)
+        self.shadow_status = tk.StringVar(value="Новая нейронка: наблюдение после Старта. Движение — штатный макрос.")
         self.ready = tk.BooleanVar(value=self.cfg["calibrated"])
         style(self)
         self.geometry("1104x804")
@@ -237,11 +239,13 @@ class App(tk.Tk):
         self.desktop_btn.pack(side="left")
 
     def _log_console(self):
-        box = card(self,pad=6)
+        box = card(self,pad=4)
         caption = tk.Frame(box,bg=PANEL)
-        caption.pack(fill="x",padx=4,pady=(0,4))
+        caption.pack(fill="x",padx=4,pady=(0,2))
         text(caption,"Журнал сеанса",size=9,bold=True,fg=INK).pack(side="left")
-        text(caption,"Новые события внизу",size=8).pack(side="right")
+        self.shadow_box = ttk.Checkbutton(caption, text="Новый AI · наблюдение", variable=self.shadow_enabled)
+        self.shadow_box.pack(side="left",padx=(8,5))
+        text(caption, variable=self.shadow_status, fg=GOLD, size=9, width=68).pack(side="left",fill="x",expand=True)
         self.log = tk.Text(box,height=2,bg=BG,fg=INK,relief="flat",padx=8,pady=4,
                            state="disabled",wrap="word",font="Inter 9")
         scroll = ttk.Scrollbar(box,command=self.log.yview)
@@ -253,6 +257,9 @@ class App(tk.Tk):
         return box
 
     def write(self, text):
+        if text.startswith("NectarAI SHADOW • "):
+            self.shadow_status.set(text.removeprefix("NectarAI SHADOW • "))
+            return
         if text.startswith(("Не удалось прочитать рюкзак","Ошибка • Рюкзак","Старт •")):
             self.percent.set("—")
             self.bar["value"]=0
@@ -367,6 +374,9 @@ class App(tk.Tk):
                 self.diagnostics.begin(cfg, diagnostic)
             except OSError as exc:
                 return messagebox.showerror("Диагностика",str(exc))
+        cfg["_shadow_enabled"] = bool(self.shadow_enabled.get()) and not inspect
+        self.shadow_status.set("Ожидаю уже захваченный кадр • не управляет движением" if cfg["_shadow_enabled"] else "Новая нейронка выключена")
+        self.shadow_box.configure(state="disabled")
         self.cancel.clear()
         self.running_quests = not inspect and cfg.get("quest_mode",False)
         self.busy = True
@@ -544,6 +554,7 @@ class App(tk.Tk):
                 self.busy = False
                 self.diagnostics.refresh()
                 self.status.set("Готов к запуску")
+                self.shadow_box.configure(state="normal")
                 for b in (self.start_btn, self.quest_btn, self.inspect, self.template):
                     b.configure(state="normal")
             else:

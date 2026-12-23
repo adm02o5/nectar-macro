@@ -64,6 +64,21 @@ def convert(io, cfg, frame, honey, report=print):
 
 
 def run(io, cfg, honey, report=print, env=None):
+    shadow = None
+    if cfg.get("_shadow_enabled", False):
+        try:
+            from shadow_advisory import Monitor
+            shadow = Monitor(report, enabled=True)
+        except Exception:
+            pass  # Advisory inference cannot prevent normal macro operation.
+    try:
+        return _run_with_shadow(io, cfg, honey, report, env, shadow)
+    finally:
+        if shadow is not None:
+            shadow.close()
+
+
+def _run_with_shadow(io, cfg, honey, report, env, shadow):
     diag = cfg.get("_diagnostic")
     probe = cfg.get("_landing_probe")
     if probe is not None and not probe.matches_env(env):
@@ -73,7 +88,10 @@ def run(io, cfg, honey, report=print, env=None):
         io.wait()
         for attempt in range(5):
             try:
-                return vision.check_game(vision.capture(cfg["output"], env))
+                shot = vision.check_game(vision.capture(cfg["output"], env))
+                if shadow is not None:
+                    shadow.offer(shot, diag.current["stage"] if diag else "Кадр")
+                return shot
             except (RuntimeError, subprocess.TimeoutExpired):
                 if attempt==4:
                     raise
